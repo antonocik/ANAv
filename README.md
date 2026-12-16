@@ -5,6 +5,8 @@ untuk Windows, dengan fallback penuh untuk Linux dan macOS. Dibangun dengan
 Python 3.11+, CustomTkinter, SQLite, YARA, pefile, watchdog, psutil, dan
 VirusTotal API v3.
 
+> **Dashboard web:** [antonocik.github.io/ANAv](https://antonocik.github.io/ANAv/) — preview antarmuka, status rilis, dan unduhan terbaru.
+
 > **Disclaimer keamanan**: ini adalah proyek pertahanan yang bersifat edukatif
 > dan operasional terbatas. Aplikasi ini bukan pengganti antivirus komersial
 > bersertifikat, tidak memiliki driver kernel, dan tidak dapat menjamin deteksi
