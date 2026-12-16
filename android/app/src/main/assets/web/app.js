@@ -418,6 +418,30 @@
     if (topLink) $("span", topLink).textContent = "Get APK";
     if (releaseState) releaseState.textContent = "Android build";
     assetList.innerHTML = `<a href="https://github.com/antonocik/ANAv/releases/latest" target="_blank" rel="noreferrer"><span>AnAV-1.0.3-android.apk</span><span class="mono">APK</span><svg class="icon" aria-hidden="true"><use href="#i-arrow"></use></svg></a>`;
+
+    const specTag = $(".spec-panel .panel-head > .mono");
+    if (specTag) specTag.textContent = "arm64-v8a";
+    const specRows = $$(".spec-panel .spec-list > div");
+    const spec = [
+      ["Runtime", "Android 7.0+ · WebView"],
+      ["Detection", "Embedded dashboard · YARA / PE reference"],
+      ["Intelligence", "GitHub Releases API · signed APK"],
+      ["Response", "External links · download manager"],
+      ["Storage", "Local assets · offline shell"],
+    ];
+    specRows.forEach((row, index) => {
+      if (!spec[index]) return;
+      const dt = $("dt", row);
+      const dd = $("dd", row);
+      if (dt) dt.textContent = spec[index][0];
+      if (dd) dd.textContent = spec[index][1];
+    });
+    const bridgeTitle = $(".spec-panel .bridge-note strong");
+    const bridgeCopy = $(".spec-panel .bridge-note span:not(.status-dot)");
+    if (bridgeTitle) bridgeTitle.textContent = "Companion app";
+    if (bridgeCopy) bridgeCopy.textContent = "Dashboard bundled in APK; telemetry remains simulated.";
+    const footerMid = $(".footer-mid");
+    if (footerMid) footerMid.textContent = "Android companion — telemetry is simulated. Desktop agent required for live data.";
   }
 
   /* Initial state */
