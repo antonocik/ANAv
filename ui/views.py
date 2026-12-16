@@ -14,9 +14,10 @@ import customtkinter as ctk
 import config
 from core.scanner import is_boot_scan_registered, register_boot_scan, unregister_boot_scan
 from ui.components import (
-    ACCENT, ACCENT_HOVER, AMBER, BORDER, GREEN, MUTED, PURPLE, RED,
-    SURFACE_ALT, SURFACE_HOVER, TEXT, Card, DataTable, ScanProgressPanel, StatCard,
-    StatusPill, ToggleRow, font, human_bytes, mono, shorten,
+    ACCENT, ACCENT_BRIGHT, ACCENT_HOVER, ACCENT_SOFT, AMBER, BORDER, GREEN,
+    MUTED, ON_ACCENT, PURPLE, RED, SURFACE, SURFACE_ALT, SURFACE_HOVER, TEXT,
+    Card, DataTable, ScanProgressPanel, StatCard, StatusPill, ToggleRow, font,
+    human_bytes, mono, shorten,
 )
 
 
@@ -28,6 +29,7 @@ def _fmt_ts(value: Any) -> str:
 class BaseView(ctk.CTkFrame):
     title = ""
     subtitle = ""
+    eyebrow = "AN AV / SECURITY"
 
     def __init__(self, master, app):
         super().__init__(master, fg_color="transparent")
@@ -35,14 +37,20 @@ class BaseView(ctk.CTkFrame):
         self.grid_columnconfigure(0, weight=1)
         self.grid_rowconfigure(1, weight=1)
         header = ctk.CTkFrame(self, fg_color="transparent")
-        header.grid(row=0, column=0, sticky="ew", pady=(0, 14))
-        header.grid_columnconfigure(0, weight=1)
-        ctk.CTkLabel(header, text=self.title, font=font(24, "bold"),
-                     text_color=TEXT, anchor="w").grid(row=0, column=0, sticky="w")
-        ctk.CTkLabel(header, text=self.subtitle, font=font(11), text_color=MUTED,
-                     anchor="w").grid(row=1, column=0, sticky="w")
+        header.grid(row=0, column=0, sticky="ew", pady=(0, 16))
+        header.grid_columnconfigure(1, weight=1)
+        ctk.CTkFrame(header, width=3, height=46, fg_color=ACCENT_BRIGHT,
+                     corner_radius=2).grid(row=0, column=0, rowspan=3,
+                                           padx=(0, 12), sticky="ns")
+        ctk.CTkLabel(header, text=self.eyebrow.upper(), font=font(9, "bold"),
+                     text_color=ACCENT_BRIGHT, anchor="w").grid(
+            row=0, column=1, sticky="w")
+        ctk.CTkLabel(header, text=self.title, font=font(25, "bold"),
+                     text_color=TEXT, anchor="w").grid(row=1, column=1, sticky="w")
+        ctk.CTkLabel(header, text=self.subtitle, font=font(10), text_color=MUTED,
+                     anchor="w").grid(row=2, column=1, sticky="w")
         self.header_right = ctk.CTkFrame(header, fg_color="transparent")
-        self.header_right.grid(row=0, column=1, rowspan=2, sticky="e")
+        self.header_right.grid(row=0, column=2, rowspan=3, sticky="e", padx=(12, 0))
         self.content = ctk.CTkFrame(self, fg_color="transparent")
         self.content.grid(row=1, column=0, sticky="nsew")
         self.content.grid_columnconfigure(0, weight=1)
@@ -60,28 +68,76 @@ class BaseView(ctk.CTkFrame):
 
 class DashboardView(BaseView):
     title = "Security Dashboard"
-    subtitle = "Real-time protection overview for this computer"
+    subtitle = "A live view of your endpoint protection and threat intelligence"
+    eyebrow = "AN AV / OVERVIEW"
 
     def build(self) -> None:
         self.status_pill = StatusPill(self.header_right, "Checking...", AMBER)
         self.status_pill.pack(anchor="e")
 
-        stats = ctk.CTkFrame(self.content, fg_color="transparent")
-        stats.grid(row=0, column=0, sticky="ew")
+        self.content.grid_rowconfigure(0, weight=1)
+        scroll = ctk.CTkScrollableFrame(self.content, fg_color="transparent")
+        scroll.grid(row=0, column=0, sticky="nsew")
+        scroll.grid_columnconfigure(0, weight=1)
+
+        hero = ctk.CTkFrame(scroll, fg_color=SURFACE, corner_radius=16,
+                            border_width=1, border_color=BORDER)
+        hero.grid(row=0, column=0, sticky="ew", pady=(0, 12))
+        hero.grid_columnconfigure(2, weight=1)
+
+        badge = ctk.CTkFrame(hero, width=66, height=66, fg_color=ACCENT_SOFT,
+                             corner_radius=18)
+        badge.grid(row=0, column=0, rowspan=2, padx=(18, 14), pady=18)
+        badge.grid_propagate(False)
+        hero_image = self.app._icon_image(48)
+        if hero_image is not None:
+            self.hero_badge = ctk.CTkLabel(badge, text="", image=hero_image)
+        else:
+            self.hero_badge = ctk.CTkLabel(badge, text="\u25C6",
+                                           font=font(30, "bold"),
+                                           text_color=ACCENT_BRIGHT)
+        self.hero_badge.place(relx=0.5, rely=0.5, anchor="center")
+        ctk.CTkLabel(hero, text="ENDPOINT PROTECTION", font=font(9, "bold"),
+                     text_color=ACCENT_BRIGHT, anchor="w").grid(
+            row=0, column=2, sticky="sw", pady=(18, 0))
+        self.hero_title = ctk.CTkLabel(hero, text="Protection is active",
+                                       font=font(21, "bold"), text_color=TEXT,
+                                       anchor="w")
+        self.hero_title.grid(row=1, column=2, sticky="nw")
+        self.hero_subtitle = ctk.CTkLabel(
+            hero, text="All shields are ready. Run a smart scan to check this device.",
+            font=font(10), text_color=MUTED, anchor="w", justify="left")
+        self.hero_subtitle.grid(row=2, column=2, sticky="nw", pady=(2, 18))
+
+        hero_actions = ctk.CTkFrame(hero, fg_color="transparent")
+        hero_actions.grid(row=0, column=3, rowspan=3, sticky="e", padx=(12, 18))
+        ctk.CTkButton(hero_actions, text="Smart scan", width=128, height=34,
+                      corner_radius=9, fg_color=ACCENT, hover_color=ACCENT_HOVER,
+                      text_color=ON_ACCENT, font=font(11, "bold"),
+                      command=lambda: self.app.start_scan("quick")).grid(
+            row=0, column=0, padx=(0, 8))
+        ctk.CTkButton(hero_actions, text="Update database", width=142, height=34,
+                      corner_radius=9, fg_color=SURFACE_ALT,
+                      hover_color=SURFACE_HOVER, text_color=TEXT,
+                      font=font(11, "bold"),
+                      command=lambda: self.app.show_view("database")).grid(
+            row=0, column=1)
+
+        stats = ctk.CTkFrame(scroll, fg_color="transparent")
+        stats.grid(row=1, column=0, sticky="ew")
         for index in range(4):
             stats.grid_columnconfigure(index, weight=1, uniform="stats")
         self.cards = {
             "threats": StatCard(stats, "Threats blocked", "0", "0 today", RED, "\u26A0"),
             "scanned": StatCard(stats, "Files scanned", "0", "last scan", ACCENT, "\u25A3"),
-            "quarantine": StatCard(stats, "In quarantine", "0", "isolated files", AMBER, "\u26BF"),
-            "signatures": StatCard(stats, "Signatures", "0", "local database", GREEN, "\u25C8"),
+            "quarantine": StatCard(stats, "In quarantine", "0", "isolated files", AMBER, "\u25A3"),
+            "signatures": StatCard(stats, "Signatures", "0", "local + ClamAV", GREEN, "\u25C8"),
         }
         for index, card in enumerate(self.cards.values()):
             card.grid(row=0, column=index, sticky="nsew", padx=(0 if index == 0 else 6, 0))
 
-        body = ctk.CTkFrame(self.content, fg_color="transparent")
-        body.grid(row=1, column=0, sticky="nsew", pady=(14, 0))
-        self.content.grid_rowconfigure(1, weight=1)
+        body = ctk.CTkFrame(scroll, fg_color="transparent")
+        body.grid(row=2, column=0, sticky="nsew", pady=(14, 0))
         body.grid_columnconfigure(0, weight=3, uniform="body")
         body.grid_columnconfigure(1, weight=2, uniform="body")
         body.grid_rowconfigure(0, weight=1)
@@ -139,27 +195,29 @@ class DashboardView(BaseView):
         actions.grid(row=0, column=0, sticky="ew")
         actions.body.grid_columnconfigure(0, weight=1)
         buttons = [
-            ("Quick scan", ACCENT, ACCENT_HOVER, lambda: self.app.start_scan("quick")),
+            ("Quick scan", ACCENT, ACCENT_HOVER,
+             lambda: self.app.start_scan("quick")),
             ("Full system scan", SURFACE_ALT, SURFACE_HOVER, self._full_scan),
-            ("Update signatures", SURFACE_ALT, SURFACE_HOVER,
-             lambda: self.app.run_signature_update()),
+            ("Database & updates", SURFACE_ALT, SURFACE_HOVER,
+             lambda: self.app.show_view("database")),
             ("Open security tools", SURFACE_ALT, SURFACE_HOVER,
              lambda: self.app.show_view("tools")),
         ]
         for index, (label, color, hover, command) in enumerate(buttons):
-            ctk.CTkButton(actions.body, text=label, height=34, corner_radius=8,
-                          fg_color=color, hover_color=hover, text_color=TEXT,
-                          font=font(12, "bold"),
+            ctk.CTkButton(actions.body, text=label, height=34, corner_radius=9,
+                          fg_color=color, hover_color=hover,
+                          text_color=ON_ACCENT if color == ACCENT else TEXT,
+                          font=font(11, "bold"),
                           command=command).grid(row=index, column=0, sticky="ew", pady=4)
 
-        system = Card(right, "System status", "Engine and privilege information")
+        system = Card(right, "System status", "Engine, intelligence and privilege information")
         system.grid(row=1, column=0, sticky="nsew", pady=(14, 0))
         system.body.grid_columnconfigure(1, weight=1)
         self.system_labels: Dict[str, ctk.CTkLabel] = {}
         rows = [
             ("platform", "Platform"), ("admin", "Privileges"), ("signatures", "Signatures"),
-            ("yara", "YARA rules"), ("vt", "VirusTotal"), ("last_scan", "Last scan"),
-            ("database", "Database"),
+            ("clamav", "ClamAV DB"), ("yara", "YARA rules"), ("vt", "VirusTotal"),
+            ("last_scan", "Last scan"), ("database", "Database"),
         ]
         for index, (key, label) in enumerate(rows):
             ctk.CTkLabel(system.body, text=label, font=font(10), text_color=MUTED,
@@ -179,6 +237,7 @@ class DashboardView(BaseView):
         stats = self.app.db.detection_stats()
         quarantine = self.app.db.quarantine_count()
         signatures = self.app.db.signature_count()
+        clamav = self.app.db.signature_count("clamav")
         last_scan = self.app.db.last_scan()
         threats = int(stats.get("malicious", 0)) + int(stats.get("suspicious", 0))
         self.cards["threats"].update_value(threats, f"{stats.get('today', 0)} today")
@@ -186,7 +245,8 @@ class DashboardView(BaseView):
             f"{int(last_scan['files']):,}" if last_scan else "0",
             f"{last_scan['scan_type']} scan" if last_scan else "no scan yet")
         self.cards["quarantine"].update_value(quarantine, "isolated files")
-        self.cards["signatures"].update_value(f"{signatures:,}", "hash signatures")
+        self.cards["signatures"].update_value(
+            f"{signatures:,}", f"{clamav:,} from ClamAV")
 
         rows = []
         for entry in self.app.db.list_detections(limit=8):
@@ -204,16 +264,28 @@ class DashboardView(BaseView):
         active = sum(1 for value in states.values() if value)
         if active == len(states):
             self.status_pill.set("Fully protected", GREEN)
+            self.hero_title.configure(text="Protection is active")
+            self.hero_subtitle.configure(
+                text="All shields are ready. Run a smart scan to check this device.")
         elif active:
             self.status_pill.set(f"{active}/{len(states)} shields active", AMBER)
+            self.hero_title.configure(text="Some shields need attention")
+            self.hero_subtitle.configure(
+                text="Enable every protection module for complete coverage.")
         else:
             self.status_pill.set("Protection disabled", RED)
+            self.hero_title.configure(text="Protection is disabled")
+            self.hero_subtitle.configure(
+                text="Turn on the shields below before browsing or opening files.")
 
         self.system_labels["platform"].configure(text=config.platform_name())
         self.system_labels["admin"].configure(
             text="Administrator" if config.is_admin() else "Standard user",
             text_color=GREEN if config.is_admin() else AMBER)
         self.system_labels["signatures"].configure(text=f"{signatures:,} hashes")
+        self.system_labels["clamav"].configure(
+            text=f"{clamav:,} imported" if clamav else "not imported",
+            text_color=GREEN if clamav else AMBER)
         yara_status = self.app.detector.yara_status
         self.system_labels["yara"].configure(
             text=("loaded" if yara_status.get("loaded") else
@@ -400,6 +472,281 @@ class ScanView(BaseView):
     def refresh(self) -> None:
         self.on_progress(self.app.scanner.current_progress)
         self._refresh_boot_status()
+
+
+class DatabaseView(BaseView):
+    title = "Database & Updates"
+    subtitle = "Local signatures, ClamAV intelligence and update channels"
+    eyebrow = "AN AV / INTELLIGENCE"
+
+    def build(self) -> None:
+        self.status_pill = StatusPill(self.header_right, "Checking...", AMBER)
+        self.status_pill.pack(anchor="e")
+        self.content.grid_rowconfigure(0, weight=1)
+        scroll = ctk.CTkScrollableFrame(self.content, fg_color="transparent")
+        scroll.grid(row=0, column=0, sticky="nsew")
+        scroll.grid_columnconfigure(0, weight=1)
+
+        stats = ctk.CTkFrame(scroll, fg_color="transparent")
+        stats.grid(row=0, column=0, sticky="ew")
+        for index in range(4):
+            stats.grid_columnconfigure(index, weight=1, uniform="dbstats")
+        self.cards = {
+            "local": StatCard(stats, "Local hashes", "0", "bundled + feeds",
+                              ACCENT, "\u25C8"),
+            "clamav": StatCard(stats, "ClamAV hashes", "0", "imported CVD",
+                               GREEN, "\u25C8"),
+            "files": StatCard(stats, "CVD files", "0", "database folder",
+                              AMBER, "\u25A4"),
+            "last": StatCard(stats, "Last update", "never", "signature engine",
+                             PURPLE, "\u21BB"),
+        }
+        for index, card in enumerate(self.cards.values()):
+            card.grid(row=0, column=index, sticky="nsew",
+                      padx=(0 if index == 0 else 6, 0))
+
+        body = ctk.CTkFrame(scroll, fg_color="transparent")
+        body.grid(row=1, column=0, sticky="nsew", pady=(14, 0))
+        body.grid_columnconfigure(0, weight=3, uniform="dbbody")
+        body.grid_columnconfigure(1, weight=2, uniform="dbbody")
+
+        left = ctk.CTkFrame(body, fg_color="transparent")
+        left.grid(row=0, column=0, sticky="nsew", padx=(0, 7))
+        left.grid_columnconfigure(0, weight=1)
+
+        center = Card(left, "Update center",
+                      "Refresh signatures, YARA rules and ClamAV intelligence")
+        center.grid(row=0, column=0, sticky="ew")
+        center.body.grid_columnconfigure(0, weight=1)
+        ctk.CTkButton(center.body, text="Update all databases", height=38,
+                      corner_radius=9, fg_color=ACCENT, hover_color=ACCENT_HOVER,
+                      text_color=ON_ACCENT, font=font(12, "bold"),
+                      command=self.app.run_all_updates).grid(
+            row=0, column=0, sticky="ew", pady=(0, 8))
+        row1 = ctk.CTkFrame(center.body, fg_color="transparent")
+        row1.grid(row=1, column=0, sticky="ew")
+        row1.grid_columnconfigure(0, weight=1)
+        row1.grid_columnconfigure(1, weight=1)
+        ctk.CTkButton(row1, text="Update local signatures", height=32,
+                      fg_color=SURFACE_ALT, hover_color=SURFACE_HOVER,
+                      text_color=TEXT, font=font(10, "bold"),
+                      command=lambda: self.app.run_signature_update()).grid(
+            row=0, column=0, sticky="ew", padx=(0, 4))
+        ctk.CTkButton(row1, text="Update YARA rules", height=32,
+                      fg_color=SURFACE_ALT, hover_color=SURFACE_HOVER,
+                      text_color=TEXT, font=font(10, "bold"),
+                      command=lambda: self.app.run_yara_update()).grid(
+            row=0, column=1, sticky="ew", padx=(4, 0))
+        row2 = ctk.CTkFrame(center.body, fg_color="transparent")
+        row2.grid(row=2, column=0, sticky="ew", pady=(8, 0))
+        row2.grid_columnconfigure(0, weight=1)
+        row2.grid_columnconfigure(1, weight=1)
+        ctk.CTkButton(row2, text="Update ClamAV database", height=34,
+                      fg_color=ACCENT_SOFT, hover_color=SURFACE_HOVER,
+                      text_color=ACCENT_BRIGHT, font=font(10, "bold"),
+                      command=self.app.run_clamav_update).grid(
+            row=0, column=0, sticky="ew", padx=(0, 4))
+        ctk.CTkButton(row2, text="Import ClamAV CVD", height=34,
+                      fg_color=SURFACE_ALT, hover_color=SURFACE_HOVER,
+                      text_color=TEXT, font=font(10, "bold"),
+                      command=self.app.import_clamav_dialog).grid(
+            row=0, column=1, sticky="ew", padx=(4, 0))
+        row3 = ctk.CTkFrame(center.body, fg_color="transparent")
+        row3.grid(row=3, column=0, sticky="ew", pady=(8, 0))
+        row3.grid_columnconfigure(0, weight=1)
+        row3.grid_columnconfigure(1, weight=1)
+        ctk.CTkButton(row3, text="Import JSON signatures", height=32,
+                      fg_color=SURFACE_ALT, hover_color=SURFACE_HOVER,
+                      text_color=TEXT, font=font(10, "bold"),
+                      command=self._import_signatures).grid(
+            row=0, column=0, sticky="ew", padx=(0, 4))
+        ctk.CTkButton(row3, text="Purge ClamAV hashes", height=32,
+                      fg_color="#3A1A1F", hover_color="#4C2027",
+                      text_color=RED, font=font(10, "bold"),
+                      command=self._purge_clamav).grid(
+            row=0, column=1, sticky="ew", padx=(4, 0))
+        ctk.CTkLabel(center.body,
+                     text="ClamAV is optional. When freshclam is installed it is used "
+                          "first; otherwise main.cvd and daily.cvd are downloaded over "
+                          "HTTPS and their MD5/SHA1 hashes are imported.",
+                     font=font(9), text_color=MUTED, anchor="w", justify="left",
+                     wraplength=660).grid(row=4, column=0, sticky="w", pady=(10, 0))
+
+        engine = Card(left, "ClamAV engine", "Installed engine and local database state")
+        engine.grid(row=1, column=0, sticky="ew", pady=(14, 0))
+        engine.body.grid_columnconfigure(1, weight=1)
+        self.engine_labels: Dict[str, ctk.CTkLabel] = {}
+        rows = [
+            ("engine", "Engine"), ("freshclam", "freshclam"),
+            ("database", "Database folder"), ("files", "CVD / hash files"),
+            ("imported", "Imported hashes"), ("updated", "Last import"),
+            ("error", "Last error"),
+        ]
+        for index, (key, label) in enumerate(rows):
+            ctk.CTkLabel(engine.body, text=label, font=font(10), text_color=MUTED,
+                         anchor="w").grid(row=index, column=0, sticky="w", pady=3)
+            value = ctk.CTkLabel(engine.body, text="\u2014", font=font(10, "bold"),
+                                 text_color=TEXT, anchor="e", justify="right",
+                                 wraplength=430)
+            value.grid(row=index, column=1, sticky="e", pady=3)
+            self.engine_labels[key] = value
+        ctk.CTkButton(engine.body, text="Open ClamAV folder", height=30,
+                      fg_color=SURFACE_ALT, hover_color=SURFACE_HOVER,
+                      text_color=TEXT, font=font(10),
+                      command=self._open_folder).grid(row=7, column=0, sticky="w",
+                                                      pady=(10, 0))
+
+        right = ctk.CTkFrame(body, fg_color="transparent")
+        right.grid(row=0, column=1, sticky="nsew", padx=(7, 0))
+        right.grid_columnconfigure(0, weight=1)
+
+        feeds = Card(right, "Update feeds", "Optional JSON and YARA update sources")
+        feeds.grid(row=0, column=0, sticky="ew")
+        feeds.body.grid_columnconfigure(1, weight=1)
+        ctk.CTkLabel(feeds.body, text="Signature URL", font=font(9), text_color=MUTED,
+                     anchor="w").grid(row=0, column=0, sticky="w", pady=3)
+        self.signature_url = ctk.CTkEntry(
+            feeds.body, placeholder_text="https://example.com/signatures.json",
+            height=30, fg_color=SURFACE_ALT, border_color=BORDER, font=font(10))
+        self.signature_url.insert(0, str(self.app.cfg.get(
+            "scheduler.signature_update_url", "")))
+        self.signature_url.grid(row=0, column=1, sticky="ew", padx=(8, 0), pady=3)
+        ctk.CTkLabel(feeds.body, text="YARA URL", font=font(9), text_color=MUTED,
+                     anchor="w").grid(row=1, column=0, sticky="w", pady=3)
+        self.yara_url = ctk.CTkEntry(
+            feeds.body, placeholder_text="https://example.com/rules.yar",
+            height=30, fg_color=SURFACE_ALT, border_color=BORDER, font=font(10))
+        self.yara_url.insert(0, str(self.app.cfg.get("scheduler.yara_update_url", "")))
+        self.yara_url.grid(row=1, column=1, sticky="ew", padx=(8, 0), pady=3)
+        ctk.CTkLabel(feeds.body, text="ClamAV URL", font=font(9), text_color=MUTED,
+                     anchor="w").grid(row=2, column=0, sticky="w", pady=3)
+        self.clamav_url = ctk.CTkEntry(
+            feeds.body, placeholder_text="https://database.clamav.net",
+            height=30, fg_color=SURFACE_ALT, border_color=BORDER, font=font(10))
+        self.clamav_url.insert(0, str(self.app.cfg.get(
+            "clamav.download_url", "https://database.clamav.net")))
+        self.clamav_url.grid(row=2, column=1, sticky="ew", padx=(8, 0), pady=3)
+        self.clamav_auto = ctk.CTkSwitch(
+            feeds.body, text="Refresh ClamAV with scheduled updates",
+            font=font(10), text_color=TEXT, progress_color=ACCENT_BRIGHT,
+            button_color=TEXT)
+        self.clamav_auto.grid(row=3, column=0, columnspan=2, sticky="w", pady=(10, 0))
+        if self.app.cfg.get("clamav.auto_update", False):
+            self.clamav_auto.select()
+        ctk.CTkButton(feeds.body, text="Save feeds", height=30, width=120,
+                      fg_color=ACCENT, hover_color=ACCENT_HOVER,
+                      text_color=ON_ACCENT, font=font(10, "bold"),
+                      command=self._save_feeds).grid(row=4, column=0, sticky="w",
+                                                     pady=(10, 0))
+
+        health = Card(right, "Database health", "Storage and signature sources")
+        health.grid(row=1, column=0, sticky="ew", pady=(14, 0))
+        health.body.grid_columnconfigure(1, weight=1)
+        self.health_labels: Dict[str, ctk.CTkLabel] = {}
+        for index, (key, label) in enumerate([
+                ("sources", "Sources"), ("db", "SQLite"),
+                ("quarantine", "Quarantine"), ("size", "Database size")]):
+            ctk.CTkLabel(health.body, text=label, font=font(10), text_color=MUTED,
+                         anchor="w").grid(row=index, column=0, sticky="w", pady=3)
+            value = ctk.CTkLabel(health.body, text="\u2014", font=font(10, "bold"),
+                                 text_color=TEXT, anchor="e", justify="right",
+                                 wraplength=300)
+            value.grid(row=index, column=1, sticky="e", pady=3)
+            self.health_labels[key] = value
+        ctk.CTkButton(health.body, text="Vacuum database", height=30,
+                      fg_color=SURFACE_ALT, hover_color=SURFACE_HOVER,
+                      text_color=TEXT, font=font(10),
+                      command=self._vacuum).grid(row=4, column=0, sticky="w",
+                                                 pady=(10, 0))
+
+    def _save_feeds(self) -> None:
+        self.app.cfg.update({
+            "scheduler.signature_update_url": self.signature_url.get().strip(),
+            "scheduler.yara_update_url": self.yara_url.get().strip(),
+            "clamav.download_url": self.clamav_url.get().strip()
+            or "https://database.clamav.net",
+            "clamav.auto_update": bool(self.clamav_auto.get()),
+        })
+        self.app.toast("Database", "Update feed settings saved.", "success")
+        self.refresh()
+
+    def _import_signatures(self) -> None:
+        path = filedialog.askopenfilename(
+            title="Import JSON signature file",
+            filetypes=[("JSON signature files", "*.json"), ("All files", "*.*")])
+        if path:
+            self.app.import_signatures(path)
+
+    def _purge_clamav(self) -> None:
+        if messagebox.askyesno(
+                "Purge ClamAV hashes",
+                "Remove imported ClamAV hashes from the local signature database?\n\n"
+                "The downloaded CVD files stay in the ClamAV folder."):
+            removed = self.app.clamav.purge_imported()
+            self.app.toast("ClamAV", f"Removed {removed:,} imported hashes.", "success")
+            self.refresh()
+
+    def _open_folder(self) -> None:
+        self.app.open_path(self.app.clamav.database_dir)
+
+    def _vacuum(self) -> None:
+        self.app.db.vacuum()
+        self.app.toast("Database", "SQLite database compacted.", "success")
+        self.refresh()
+
+    def refresh(self) -> None:
+        status = self.app.clamav.status()
+        local = self.app.db.signature_count()
+        imported = int(status.get("imported", 0))
+        files = status.get("database_files") or []
+        self.cards["local"].update_value(f"{local:,}", "total hashes")
+        self.cards["clamav"].update_value(f"{imported:,}", "imported hashes")
+        self.cards["files"].update_value(str(len(files)), "CVD / hash files")
+        last_update = status.get("last_update") or "never"
+        self.cards["last"].update_value(_fmt_ts(last_update) if last_update != "never" else "never",
+                                        "ClamAV import")
+
+        if status.get("update_running"):
+            self.status_pill.set("ClamAV update running", AMBER)
+        elif imported:
+            self.status_pill.set("Database ready", GREEN)
+        elif status.get("available"):
+            self.status_pill.set("ClamAV engine detected", AMBER)
+        else:
+            self.status_pill.set("ClamAV database not imported", MUTED)
+
+        self.engine_labels["engine"].configure(
+            text=status.get("engine_version") or "not detected",
+            text_color=GREEN if status.get("engine_version") else MUTED)
+        self.engine_labels["freshclam"].configure(
+            text=status.get("freshclam") or "not installed",
+            text_color=GREEN if status.get("freshclam") else MUTED)
+        self.engine_labels["database"].configure(text=status.get("database_dir", ""))
+        self.engine_labels["files"].configure(
+            text=", ".join(item["name"] for item in files[:5]) or "none",
+            text_color=GREEN if files else AMBER)
+        self.engine_labels["imported"].configure(
+            text=f"{imported:,} hashes",
+            text_color=GREEN if imported else AMBER)
+        self.engine_labels["updated"].configure(text=_fmt_ts(last_update)
+                                                if last_update != "never" else "never")
+        error = status.get("error") or ""
+        self.engine_labels["error"].configure(
+            text=shorten(error, 80) if error else "none",
+            text_color=RED if error else MUTED)
+
+        sources = self.app.db.signature_sources()
+        self.health_labels["sources"].configure(
+            text=", ".join(f"{item['source']}: {item['count']:,}" for item in sources[:4])
+            or "none")
+        self.health_labels["db"].configure(text=str(config.DB_FILE))
+        self.health_labels["quarantine"].configure(
+            text=str(config.QUARANTINE_DIR))
+        try:
+            size = config.DB_FILE.stat().st_size
+            self.health_labels["size"].configure(text=human_bytes(size))
+        except OSError:
+            self.health_labels["size"].configure(text="unknown")
 
 
 class QuarantineView(BaseView):
@@ -646,8 +993,11 @@ class ShieldsView(BaseView):
         return label
 
     def _reload_realtime(self) -> None:
-        self.app.reload_realtime()
-        self.app.toast("Real-time protection", "Watchers reloaded.", "success")
+        started = self.app.reload_realtime()
+        self.app.toast("Real-time protection",
+                       "Watchers reloaded." if started
+                       else "Watchers could not be started.",
+                       "success" if started else "error")
         self.refresh()
 
     def _scan_usb(self) -> None:
@@ -666,18 +1016,9 @@ class ShieldsView(BaseView):
         self.refresh()
 
     def _simulate_tamper(self) -> None:
-        canaries = self.app.ransomware.canaries
-        if not canaries:
-            self.app.toast("Canary test", "No canary files are deployed.", "warning")
-            return
-        target = canaries[0]
-        try:
-            with open(target, "ab") as handle:
-                handle.write(b"TAMPER TEST")
-            self.app.toast("Canary test", "Canary modified. The shield should alert now.",
-                           "info")
-        except OSError as exc:
-            self.app.toast("Canary test", f"Could not modify canary: {exc}", "error")
+        ok, message = self.app.ransomware.simulate_tamper()
+        self.app.toast("Canary test", message, "success" if ok else "warning")
+        self.refresh()
 
     def _decide_startup(self, decision: str) -> None:
         row = self.pending_table.selected_data()
@@ -737,7 +1078,7 @@ class ShieldsView(BaseView):
         self.ransom_status.configure(
             text=(f"{shield_status['canaries']} canaries in "
                   f"{shield_status['folders']} folders. Kill on tamper: "
-                  f"{'on' if self.app.config.get('ransomware.kill_process') else 'off'}."),
+                  f"{'on' if self.app.cfg.get('ransomware.kill_process') else 'off'}."),
             text_color=GREEN if self.app.ransomware.is_running else MUTED)
 
         persistence_status = self.app.persistence.status()
@@ -1043,6 +1384,11 @@ class ToolsView(BaseView):
         self._run_clean(None)
 
     def _run_clean(self, labels: Optional[List[str]]) -> None:
+        target = "all junk categories" if labels is None else f"{len(labels)} category"
+        if not messagebox.askyesno(
+                "Clean junk files",
+                f"Permanently delete files older than the configured age in {target}?"):
+            return
         self.cleaner_status.configure(text="Cleaning...", text_color=AMBER)
         self.app.run_background(lambda: self.app.tools.cleaner.clean(labels),
                                 on_success=self._clean_done,
@@ -1183,8 +1529,8 @@ class SettingsView(BaseView):
         ctk.CTkButton(vt.body, text="Save key", width=110, height=30,
                       fg_color=ACCENT, hover_color=ACCENT_HOVER, font=font(11, "bold"),
                       command=self._save_vt).grid(row=2, column=2, pady=(4, 0))
-        self.vt_key.insert(0, str(self.app.config.get("cloud.virustotal_api_key", "")))
-        if self.app.config.get("cloud.virustotal_enabled", False):
+        self.vt_key.insert(0, str(self.app.cfg.get("cloud.virustotal_api_key", "")))
+        if self.app.cfg.get("cloud.virustotal_enabled", False):
             self.vt_enabled.select()
 
         scan = Card(scroll, "Scan engine", "Performance and detection behaviour")
@@ -1197,7 +1543,7 @@ class SettingsView(BaseView):
             fg_color=SURFACE_ALT, button_color=SURFACE_HOVER,
             button_hover_color=SURFACE_HOVER, dropdown_fg_color=SURFACE_ALT,
             font=font(11))
-        self.threads_menu.set(str(self.app.config.get("scan.worker_threads", 8)))
+        self.threads_menu.set(str(self.app.cfg.get("scan.worker_threads", 8)))
         self.threads_menu.grid(row=0, column=1, sticky="w", padx=(8, 0))
         ctk.CTkLabel(scan.body, text="Max file size (MB)", font=font(10),
                      text_color=MUTED, width=130, anchor="w").grid(
@@ -1205,20 +1551,20 @@ class SettingsView(BaseView):
         self.max_size = ctk.CTkEntry(scan.body, width=90, height=30,
                                      fg_color=SURFACE_ALT, border_color=BORDER,
                                      font=font(11))
-        self.max_size.insert(0, str(self.app.config.get("scan.max_file_size_mb", 256)))
+        self.max_size.insert(0, str(self.app.cfg.get("scan.max_file_size_mb", 256)))
         self.max_size.grid(row=1, column=1, sticky="w", padx=(8, 0), pady=(10, 0))
         self.deep_scan = ctk.CTkSwitch(scan.body,
                                        text="Deep heuristics, PE analysis and YARA",
                                        font=font(11), text_color=TEXT,
                                        progress_color=GREEN, button_color=TEXT)
         self.deep_scan.grid(row=2, column=0, columnspan=2, sticky="w", pady=(12, 0))
-        if self.app.config.get("scan.deep_scan", True):
+        if self.app.cfg.get("scan.deep_scan", True):
             self.deep_scan.select()
         self.auto_quarantine = ctk.CTkSwitch(
             scan.body, text="Automatically quarantine malicious files",
             font=font(11), text_color=TEXT, progress_color=GREEN, button_color=TEXT)
         self.auto_quarantine.grid(row=3, column=0, columnspan=2, sticky="w", pady=(8, 0))
-        if self.app.config.get("scan.auto_quarantine", True):
+        if self.app.cfg.get("scan.auto_quarantine", True):
             self.auto_quarantine.select()
         ctk.CTkButton(scan.body, text="Save scan settings", width=160, height=30,
                       fg_color=ACCENT, hover_color=ACCENT_HOVER, font=font(11, "bold"),
@@ -1234,7 +1580,7 @@ class SettingsView(BaseView):
         self.signature_url = ctk.CTkEntry(
             updates.body, placeholder_text="https://example.com/signatures.json",
             height=30, fg_color=SURFACE_ALT, border_color=BORDER, font=font(11))
-        self.signature_url.insert(0, str(self.app.config.get(
+        self.signature_url.insert(0, str(self.app.cfg.get(
             "scheduler.signature_update_url", "")))
         self.signature_url.grid(row=0, column=1, sticky="ew", padx=(8, 8))
         ctk.CTkLabel(updates.body, text="YARA URL", font=font(10), text_color=MUTED,
@@ -1242,13 +1588,13 @@ class SettingsView(BaseView):
         self.yara_url = ctk.CTkEntry(
             updates.body, placeholder_text="https://example.com/rules.yar",
             height=30, fg_color=SURFACE_ALT, border_color=BORDER, font=font(11))
-        self.yara_url.insert(0, str(self.app.config.get("scheduler.yara_update_url", "")))
+        self.yara_url.insert(0, str(self.app.cfg.get("scheduler.yara_update_url", "")))
         self.yara_url.grid(row=1, column=1, sticky="ew", padx=(8, 8), pady=(10, 0))
         self.auto_update = ctk.CTkSwitch(
             updates.body, text="Check for signature updates in the background",
             font=font(11), text_color=TEXT, progress_color=GREEN, button_color=TEXT)
         self.auto_update.grid(row=2, column=0, columnspan=2, sticky="w", pady=(12, 0))
-        if self.app.config.get("scheduler.signature_update_enabled", False):
+        if self.app.cfg.get("scheduler.signature_update_enabled", False):
             self.auto_update.select()
         ctk.CTkLabel(updates.body, text="Interval (hours)", font=font(10),
                      text_color=MUTED, width=120, anchor="w").grid(
@@ -1256,7 +1602,7 @@ class SettingsView(BaseView):
         self.update_hours = ctk.CTkEntry(updates.body, width=90, height=30,
                                          fg_color=SURFACE_ALT, border_color=BORDER,
                                          font=font(11))
-        self.update_hours.insert(0, str(self.app.config.get(
+        self.update_hours.insert(0, str(self.app.cfg.get(
             "scheduler.signature_update_hours", 24)))
         self.update_hours.grid(row=3, column=1, sticky="w", padx=(8, 0), pady=(10, 0))
         update_buttons = ctk.CTkFrame(updates.body, fg_color="transparent")
@@ -1287,19 +1633,19 @@ class SettingsView(BaseView):
             ui_card.body, text="Keep running in the system tray when the window closes",
             font=font(11), text_color=TEXT, progress_color=GREEN, button_color=TEXT)
         self.close_to_tray.grid(row=0, column=0, sticky="w")
-        if self.app.config.get("ui.close_to_tray", True):
+        if self.app.cfg.get("ui.close_to_tray", True):
             self.close_to_tray.select()
         self.notifications = ctk.CTkSwitch(
             ui_card.body, text="Show desktop notifications for detections",
             font=font(11), text_color=TEXT, progress_color=GREEN, button_color=TEXT)
         self.notifications.grid(row=1, column=0, sticky="w", pady=(8, 0))
-        if self.app.config.get("ui.show_notifications", True):
+        if self.app.cfg.get("ui.show_notifications", True):
             self.notifications.select()
         self.start_minimized = ctk.CTkSwitch(
             ui_card.body, text="Start minimised to the tray",
             font=font(11), text_color=TEXT, progress_color=GREEN, button_color=TEXT)
         self.start_minimized.grid(row=2, column=0, sticky="w", pady=(8, 0))
-        if self.app.config.get("ui.start_minimized", False):
+        if self.app.cfg.get("ui.start_minimized", False):
             self.start_minimized.select()
         ctk.CTkButton(ui_card.body, text="Save interface settings", width=190,
                       height=30, fg_color=ACCENT, hover_color=ACCENT_HOVER,
@@ -1316,7 +1662,7 @@ class SettingsView(BaseView):
                                              border_color=BORDER, border_width=1,
                                              font=mono(10), text_color=TEXT)
         self.exclusions_box.grid(row=0, column=0, sticky="ew")
-        existing = self.app.config.get("scan.exclusions", []) or []
+        existing = self.app.cfg.get("scan.exclusions", []) or []
         self.exclusions_box.insert("1.0", "\n".join(existing))
         ctk.CTkButton(exclusions.body, text="Save exclusions", width=150, height=30,
                       fg_color=ACCENT, hover_color=ACCENT_HOVER, font=font(11, "bold"),
@@ -1474,7 +1820,7 @@ class SettingsView(BaseView):
             self.app.toast("Invalid value", "Enter numeric values for the scan limits.",
                            "error")
             return
-        self.app.config.update({
+        self.app.cfg.update({
             "scan.worker_threads": threads,
             "scan.max_file_size_mb": max_size,
             "scan.deep_scan": bool(self.deep_scan.get()),
@@ -1489,7 +1835,7 @@ class SettingsView(BaseView):
         except ValueError:
             self.app.toast("Invalid value", "Update interval must be a number.", "error")
             return
-        self.app.config.update({
+        self.app.cfg.update({
             "scheduler.signature_update_url": self.signature_url.get().strip(),
             "scheduler.yara_update_url": self.yara_url.get().strip(),
             "scheduler.signature_update_enabled": bool(self.auto_update.get()),
@@ -1498,7 +1844,7 @@ class SettingsView(BaseView):
         self.app.toast("Settings", "Update settings saved.", "success")
 
     def _save_ui(self) -> None:
-        self.app.config.update({
+        self.app.cfg.update({
             "ui.close_to_tray": bool(self.close_to_tray.get()),
             "ui.show_notifications": bool(self.notifications.get()),
             "ui.start_minimized": bool(self.start_minimized.get()),
@@ -1509,7 +1855,7 @@ class SettingsView(BaseView):
     def _save_exclusions(self) -> None:
         raw = self.exclusions_box.get("1.0", "end")
         entries = [line.strip() for line in raw.splitlines() if line.strip()]
-        self.app.config.set("scan.exclusions", entries)
+        self.app.cfg.set("scan.exclusions", entries)
         self.app.detector.reload_config()
         if self.app.realtime.is_running:
             self.app.reload_realtime()
@@ -1548,14 +1894,28 @@ class SettingsView(BaseView):
         except ValueError:
             self.app.toast("Schedule", "Time must use HH:MM (24-hour).", "error")
             return
+        scan_type = self.schedule_type.get().lower()
+        paths = None
+        if scan_type == "custom":
+            raw = self.app.views["scan"].path_entry.get().strip()
+            if not raw or not os.path.exists(raw):
+                raw = filedialog.askdirectory(
+                    title="Choose the folder for this scheduled scan")
+            if not raw or not os.path.exists(raw):
+                self.app.toast("Schedule",
+                               "Choose an existing folder for a custom schedule.",
+                               "error")
+                return
+            paths = [raw]
         weekday = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].index(
             self.schedule_weekday.get())
         self.app.db.add_schedule(
             name=name,
-            scan_type=self.schedule_type.get().lower(),
+            scan_type=scan_type,
             frequency=self.schedule_frequency.get().lower(),
             run_time=run_time,
             weekday=weekday,
+            paths=paths,
             enabled=True)
         self.schedule_name.delete(0, "end")
         self.refresh()

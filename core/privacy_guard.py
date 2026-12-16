@@ -111,10 +111,10 @@ class PrivacyGuard:
 
         self._latest = active
         current = {entry["key"] for entry in active}
-        trusted = {item.lower() for item in (self.cfg.get("privacy.trusted_apps", []) or [])}
+        trusted = list(self.cfg.get("privacy.trusted_apps", []) or [])
         for entry in active:
             key = entry["key"]
-            if key in trusted or entry["name"].lower() in SYSTEM_APPS:
+            if self._is_trusted(entry, trusted) or entry["name"].lower() in SYSTEM_APPS:
                 continue
             now = time.monotonic()
             if key not in self._active or now - self._last_alert.get(key, 0) > 300:
@@ -179,7 +179,10 @@ class PrivacyGuard:
                     return None
         except (OSError, PermissionError):
             return None
-        start, stop = int(start or 0), int(stop or 0)
+        try:
+            start, stop = int(start or 0), int(stop or 0)
+        except (TypeError, ValueError):
+            return None
         if start == 0 or stop != 0:
             return None
         display = raw_name.replace("#", "\\")
@@ -222,15 +225,29 @@ class PrivacyGuard:
     # ------------------------------------------------------------------
     # Actions
     # ------------------------------------------------------------------
+    @staticmethod
+    def _is_trusted(entry: Dict[str, Any], trusted: List[str]) -> bool:
+        """Match either the consent-store key or the display name.
+
+        The UI stores the process name while the consent store uses an opaque
+        key, so both forms must be accepted for a trust decision to take effect.
+        """
+        values = {str(item).strip().lower() for item in trusted if str(item).strip()}
+        return (str(entry.get("key", "")).lower() in values
+                or str(entry.get("name", "")).lower() in values)
+
     def trust(self, name: str) -> None:
+        name = str(name).strip()
+        if not name:
+            return
         trusted = list(self.cfg.get("privacy.trusted_apps", []) or [])
-        if name not in trusted:
+        if not any(str(item).lower() == name.lower() for item in trusted):
             trusted.append(name)
             self.cfg.set("privacy.trusted_apps", trusted)
 
     def untrust(self, name: str) -> None:
         trusted = [item for item in (self.cfg.get("privacy.trusted_apps", []) or [])
-                   if item != name]
+                   if str(item).lower() != str(name).strip().lower()]
         self.cfg.set("privacy.trusted_apps", trusted)
 
     def status(self) -> Dict[str, Any]:

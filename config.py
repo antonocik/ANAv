@@ -19,8 +19,9 @@ from pathlib import Path
 from typing import Any, Dict, Optional
 
 APP_NAME = "An AV"
-APP_VERSION = "1.0.1"
+APP_VERSION = "1.0.3"
 APP_PUBLISHER = "An AV Security"
+APP_TAGLINE = "Layered endpoint security"
 
 IS_WINDOWS = sys.platform.startswith("win")
 IS_LINUX = sys.platform.startswith("linux")
@@ -28,9 +29,12 @@ IS_MACOS = sys.platform == "darwin"
 
 BASE_DIR = Path(__file__).resolve().parent
 DATA_DIR = BASE_DIR / "data"
+ASSETS_DIR = BASE_DIR / "assets"
 DEFAULT_SIGNATURES_FILE = DATA_DIR / "signatures.json"
 DEFAULT_YARA_RULES = DATA_DIR / "rules.yar"
 DEFAULT_IP_BLACKLIST = DATA_DIR / "ip_blacklist.txt"
+ICON_PNG = ASSETS_DIR / "anav.png"
+ICON_ICO = ASSETS_DIR / "anav.ico"
 
 
 def _user_data_dir() -> Path:
@@ -61,8 +65,9 @@ LOG_DIR = USER_DATA_DIR / "logs"
 YARA_RULES_FILE = USER_DATA_DIR / "rules.yar"
 HOSTS_BASELINE_FILE = USER_DATA_DIR / "hosts.baseline"
 RUNTIME_DIR = USER_DATA_DIR / "runtime"
+CLAMAV_DIR = USER_DATA_DIR / "clamav"
 
-for _directory in (USER_DATA_DIR, QUARANTINE_DIR, LOG_DIR, RUNTIME_DIR):
+for _directory in (USER_DATA_DIR, QUARANTINE_DIR, LOG_DIR, RUNTIME_DIR, CLAMAV_DIR):
     try:
         _directory.mkdir(parents=True, exist_ok=True)
     except OSError:
@@ -95,6 +100,7 @@ DOUBLE_EXTENSION_EXECUTABLES = {
 DOCUMENT_EXTENSIONS = {
     ".pdf", ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx", ".txt",
     ".jpg", ".jpeg", ".png", ".gif", ".mp3", ".mp4", ".avi", ".zip", ".rar",
+    ".7z", ".iso", ".img",
 }
 SUSPICIOUS_PE_IMPORTS = {
     "virtualalloc", "virtualallocex", "virtualprotect", "writeprocessmemory",
@@ -218,6 +224,15 @@ DEFAULT_CONFIG: Dict[str, Any] = {
         "encrypt": True,
         "keep_days": 30,
     },
+    "clamav": {
+        "database_dir": str(CLAMAV_DIR),
+        "download_url": "https://database.clamav.net",
+        "prefer_freshclam": True,
+        "auto_update": False,
+        "update_hours": 24,
+        "freshclam_path": "",
+        "clamscan_path": "",
+    },
     "scheduler": {
         "enabled": True,
         "check_interval_seconds": 30,
@@ -259,8 +274,10 @@ class ConfigManager:
             if self.path.exists():
                 try:
                     raw = json.loads(self.path.read_text(encoding="utf-8"))
+                    if not isinstance(raw, dict):
+                        raise ValueError("configuration root must be an object")
                     self._data = deep_merge(DEFAULT_CONFIG, raw)
-                except (OSError, json.JSONDecodeError):
+                except (OSError, json.JSONDecodeError, ValueError, TypeError):
                     self._data = copy.deepcopy(DEFAULT_CONFIG)
             else:
                 self._data = copy.deepcopy(DEFAULT_CONFIG)
@@ -273,9 +290,11 @@ class ConfigManager:
                 self.path.parent.mkdir(parents=True, exist_ok=True)
                 tmp = self.path.with_suffix(".json.tmp")
                 tmp.write_text(json.dumps(self._data, indent=2), encoding="utf-8")
+                if os.name != "nt":
+                    os.chmod(tmp, 0o600)
                 os.replace(tmp, self.path)
                 return True
-            except OSError:
+            except (OSError, TypeError, ValueError):
                 return False
 
     def get(self, dotted_key: str, default: Any = None) -> Any:

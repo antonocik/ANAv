@@ -23,11 +23,13 @@ LAST_UPDATE_KV = "last_signature_update"
 
 class ScanScheduler:
     def __init__(self, db, cfg, scan_engine, updater=None,
-                 on_event: Optional[Callable[[Dict[str, Any]], None]] = None):
+                 on_event: Optional[Callable[[Dict[str, Any]], None]] = None,
+                 clamav=None):
         self.db = db
         self.cfg = cfg or config.CONFIG
         self.scan_engine = scan_engine
         self.updater = updater
+        self.clamav = clamav
         self.on_event = on_event
         self._thread: Optional[threading.Thread] = None
         self._stop_event = threading.Event()
@@ -105,6 +107,7 @@ class ScanScheduler:
                 return int(schedule["id"])
             return None
         self._maybe_update_signatures(now)
+        self._maybe_update_clamav(now)
         return None
 
     def _is_due(self, schedule: Dict[str, Any], now: datetime) -> bool:
@@ -136,7 +139,8 @@ class ScanScheduler:
         if frequency == "monthly":
             if now.day != 1:
                 return False
-            return not last_run or last_run.month != now.month
+            return (not last_run
+                    or (last_run.year, last_run.month) != (now.year, now.month))
         # daily
         return not last_run or last_run.date() < now.date()
 
@@ -159,6 +163,31 @@ class ScanScheduler:
         result = self.updater.update_all()
         self._emit("signature_update_finished", result=result,
                    message=result.get("message", "Signature update finished"))
+
+    def _maybe_update_clamav(self, now: datetime) -> None:
+        if (not self.clamav
+                or not self.cfg.get("clamav.auto_update", False)):
+            return
+        hours = max(1, int(self.cfg.get("clamav.update_hours", 24)))
+        last = (self.db.get_value("last_clamav_attempt")
+                or self.db.get_value("last_clamav_update"))
+        if last:
+            try:
+                last_dt = datetime.fromisoformat(str(last))
+                if now - last_dt < timedelta(hours=hours):
+                    return
+            except ValueError:
+                pass
+        self.db.set_value("last_clamav_attempt", now.isoformat())
+        self._emit("clamav_update_started",
+                   message="Updating the ClamAV database in the background")
+        threading.Thread(target=self._run_clamav_update,
+                         name="ScheduledClamAVUpdate", daemon=True).start()
+
+    def _run_clamav_update(self) -> None:
+        result = self.clamav.update()
+        self._emit("clamav_update_finished", result=result,
+                   message=result.get("message", "ClamAV update finished"))
 
     def run_now(self, schedule_id: int) -> bool:
         schedules = {int(item["id"]): item for item in self.db.list_schedules()}

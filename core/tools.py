@@ -62,8 +62,12 @@ class FileShredder:
     def shred_file(self, path: str, passes: Optional[int] = None,
                    on_progress: Optional[Callable[[int, int], None]] = None) -> Dict[str, Any]:
         target = Path(path)
-        passes = int(passes if passes is not None
-                     else self.cfg.get("scan.shred_passes", config.DEFAULT_SHRED_PASSES))
+        try:
+            passes = int(passes if passes is not None
+                         else self.cfg.get("scan.shred_passes",
+                                           config.DEFAULT_SHRED_PASSES))
+        except (TypeError, ValueError):
+            passes = config.DEFAULT_SHRED_PASSES
         passes = max(1, min(10, passes))
         if not target.exists():
             return {"ok": False, "path": str(target), "message": "File does not exist"}
@@ -130,7 +134,7 @@ class FileShredder:
     def _is_protected(self, path: Path) -> bool:
         try:
             resolved = path.resolve()
-        except OSError:
+        except (OSError, RuntimeError):
             return True
         protected: list[Path] = [config.BASE_DIR.resolve(), config.USER_DATA_DIR.resolve()]
         if config.IS_WINDOWS:
@@ -142,7 +146,8 @@ class FileShredder:
         else:
             protected.extend(Path(item) for item in (
                 "/etc", "/usr", "/bin", "/sbin", "/boot", "/lib", "/lib64",
-                "/System", "/Library", "/var/lib", "/dev", "/proc", "/sys"))
+                "/System", "/Library", "/var", "/opt", "/srv", "/run", "/root",
+                "/dev", "/proc", "/sys"))
         for root in protected:
             if resolved == root or root in resolved.parents:
                 return True
@@ -168,12 +173,22 @@ class SystemCleaner:
                 {"label": "User temp", "path": local / "Temp", "age_hours": 2},
                 {"label": "Chrome cache", "path": local / "Google" / "Chrome" / "User Data" / "Default" / "Cache", "age_hours": 1},
                 {"label": "Edge cache", "path": local / "Microsoft" / "Edge" / "User Data" / "Default" / "Cache", "age_hours": 1},
-                {"label": "Firefox cache", "path": local / "Mozilla" / "Firefox" / "Profiles", "age_hours": 1},
                 {"label": "Windows error reports", "path": local / "Microsoft" / "Windows" / "WER", "age_hours": 24},
                 {"label": "Thumbnail cache", "path": local / "Microsoft" / "Windows" / "Explorer", "age_hours": 1},
                 {"label": "Crash dumps", "path": local / "CrashDumps", "age_hours": 24},
                 {"label": "Prefetch", "path": windir / "Prefetch", "age_hours": 24},
             ])
+            profiles = local / "Mozilla" / "Firefox" / "Profiles"
+            try:
+                profile_dirs = [item for item in profiles.iterdir() if item.is_dir()]
+            except OSError:
+                profile_dirs = []
+            for profile in profile_dirs:
+                targets.append({
+                    "label": f"Firefox cache ({profile.name})",
+                    "path": profile / "cache2",
+                    "age_hours": 1,
+                })
         elif config.IS_LINUX:
             targets.extend([
                 {"label": "Var temp", "path": Path("/var/tmp"), "age_hours": 24},
@@ -189,9 +204,15 @@ class SystemCleaner:
                 {"label": "User logs", "path": home / "Library" / "Logs", "age_hours": 24},
                 {"label": "Temp", "path": Path("/tmp"), "age_hours": 24},
             ])
+        unique, seen = [], set()
         for target in targets:
             target["path"] = str(target["path"])
-        return targets
+            key = os.path.normcase(os.path.abspath(target["path"]))
+            if key in seen:
+                continue
+            seen.add(key)
+            unique.append(target)
+        return unique
 
     def _collect(self, target: Dict[str, Any]) -> Dict[str, Any]:
         path = Path(target["path"])
@@ -223,7 +244,7 @@ class SystemCleaner:
     def _is_protected(self, path: Path) -> bool:
         try:
             resolved = path.resolve()
-        except OSError:
+        except (OSError, RuntimeError):
             return True
         try:
             if resolved.is_relative_to(Path(config.USER_DATA_DIR).resolve()):

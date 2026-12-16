@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import logging
 import os
+import sys
 import threading
 import time
 import uuid
@@ -17,6 +18,7 @@ from dataclasses import asdict, dataclass, field
 from enum import Enum
 from pathlib import Path
 from typing import Any, Callable, Dict, Iterable, List, Optional
+from xml.sax.saxutils import escape as xml_escape
 
 import config
 from database.db_manager import ScanSummary
@@ -224,7 +226,10 @@ class ScanEngine:
                 self._resume_event.set()
                 self._progress.status = self._status.value
                 self._progress.message = "Stopping"
+            thread = self._thread
         self._emit_progress(force=True)
+        if thread is not None and thread is not threading.current_thread():
+            thread.join(timeout=5)
 
     # ------------------------------------------------------------------
     # Path resolution
@@ -264,6 +269,10 @@ class ScanEngine:
     def _should_skip_dir(self, name: str, path: str) -> bool:
         lowered = name.lower()
         if lowered in SKIP_DIR_NAMES:
+            return True
+        normalised = path.replace("\\", "/").lower()
+        if any(marker.replace("\\", "/") in normalised
+               for marker in SKIP_DIR_NAMES if "\\" in marker):
             return True
         if os.path.basename(path).lower() in SKIP_DIR_NAMES:
             return True
@@ -484,16 +493,27 @@ class _ScanStopped(Exception):
 BOOT_VALUE_NAME = "AnAVBootScan"
 BOOT_RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\RunOnce"
 BOOT_SCRIPT_NAME = "an-av-bootscan"
+BOOT_PLIST_NAME = "com.anav.bootscan"
 
 
-def boot_scan_command() -> str:
-    script = str(Path(config.BASE_DIR) / "main.py")
+def boot_scan_arguments() -> List[str]:
+    """Return the command that starts a logon scan.
+
+    A frozen build has no ``main.py`` next to the executable, so the frozen
+    executable itself must be invoked with ``--boot-scan``.
+    """
+    if getattr(sys, "frozen", False):
+        return [sys.executable, "--boot-scan"]
     python = config.get_python_executable()
     if config.IS_WINDOWS:
         pythonw = str(Path(python).with_name("pythonw.exe"))
-        executable = pythonw if Path(pythonw).exists() else python
-        return f'"{executable}" "{script}" --boot-scan'
-    return f'"{python}" "{script}" --boot-scan'
+        if Path(pythonw).exists():
+            python = pythonw
+    return [python, str(Path(config.BASE_DIR) / "main.py"), "--boot-scan"]
+
+
+def boot_scan_command() -> str:
+    return " ".join(f'"{argument}"' for argument in boot_scan_arguments())
 
 
 def register_boot_scan(paths: Optional[Iterable[str]] = None) -> tuple[bool, str]:
@@ -508,8 +528,8 @@ def register_boot_scan(paths: Optional[Iterable[str]] = None) -> tuple[bool, str
         if config.IS_WINDOWS:
             import winreg
 
-            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, BOOT_RUN_KEY, 0,
-                                winreg.KEY_SET_VALUE) as key:
+            with winreg.CreateKeyEx(winreg.HKEY_CURRENT_USER, BOOT_RUN_KEY, 0,
+                                    winreg.KEY_SET_VALUE) as key:
                 winreg.SetValueEx(key, BOOT_VALUE_NAME, 0, winreg.REG_SZ, command)
             return True, "Startup scan scheduled for the next logon"
         if config.IS_LINUX:
@@ -528,14 +548,17 @@ def register_boot_scan(paths: Optional[Iterable[str]] = None) -> tuple[bool, str
         if config.IS_MACOS:
             agents = Path.home() / "Library" / "LaunchAgents"
             agents.mkdir(parents=True, exist_ok=True)
-            plist = agents / f"com.antivirusultimate.{BOOT_SCRIPT_NAME}.plist"
+            plist = agents / f"{BOOT_PLIST_NAME}.plist"
+            arguments = "".join(
+                f"<string>{xml_escape(argument)}</string>"
+                for argument in boot_scan_arguments())
             plist.write_text(
                 '<?xml version="1.0" encoding="UTF-8"?>\n'
                 '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" '
                 '"http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n'
                 '<plist version="1.0"><dict>'
-                '<key>Label</key><string>com.antivirusultimate.bootscan</string>'
-                f'<key>ProgramArguments</key><array><string>{command}</string></array>'
+                f'<key>Label</key><string>{BOOT_PLIST_NAME}</string>'
+                f'<key>ProgramArguments</key><array>{arguments}</array>'
                 '<key>RunAtLoad</key><true/>'
                 '</dict></plist>\n', encoding="utf-8")
             return True, f"Startup scan registered at {plist}"
@@ -551,9 +574,12 @@ def unregister_boot_scan() -> tuple[bool, str]:
         if config.IS_WINDOWS:
             import winreg
 
-            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, BOOT_RUN_KEY, 0,
-                                winreg.KEY_SET_VALUE) as key:
-                winreg.DeleteValue(key, BOOT_VALUE_NAME)
+            try:
+                with winreg.OpenKey(winreg.HKEY_CURRENT_USER, BOOT_RUN_KEY, 0,
+                                    winreg.KEY_SET_VALUE) as key:
+                    winreg.DeleteValue(key, BOOT_VALUE_NAME)
+            except FileNotFoundError:
+                pass
             return True, "Startup scan removed"
         if config.IS_LINUX:
             desktop = Path.home() / ".config" / "autostart" / f"{BOOT_SCRIPT_NAME}.desktop"
@@ -561,7 +587,7 @@ def unregister_boot_scan() -> tuple[bool, str]:
             return True, "Startup scan removed"
         if config.IS_MACOS:
             plist = (Path.home() / "Library" / "LaunchAgents"
-                     / f"com.antivirusultimate.{BOOT_SCRIPT_NAME}.plist")
+                     / f"{BOOT_PLIST_NAME}.plist")
             plist.unlink(missing_ok=True)
             return True, "Startup scan removed"
         return False, "Not supported on this platform"
@@ -589,5 +615,5 @@ def is_boot_scan_registered() -> bool:
                 / f"{BOOT_SCRIPT_NAME}.desktop").exists()
     if config.IS_MACOS:
         return (Path.home() / "Library" / "LaunchAgents"
-                / f"com.antivirusultimate.{BOOT_SCRIPT_NAME}.plist").exists()
+                / f"{BOOT_PLIST_NAME}.plist").exists()
     return False

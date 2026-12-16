@@ -19,7 +19,10 @@ VirusTotal API v3.
 |---|---|
 | Dashboard & System Tray | Status real-time, statistik ancaman, toggle semua shield, toast notification, minimize ke tray |
 | Scanning Engine | Quick, Full, Custom, dan Boot (logon-time) scan; multi-thread; progress, ETA, pause/resume/stop |
-| Deteksi multi-layer | SHA-256/MD5 signature, YARA, heuristik nama file, ekstensi ganda, mismatch ekstensi/isi, entropi, analisis PE (import berbahaya, section W+X, packer, entry point), pola script, LNK, autorun |
+| Deteksi multi-layer | SHA-256/MD5/SHA1 signature, YARA, heuristik nama file, ekstensi ganda, mismatch ekstensi/isi, entropi, analisis PE (import berbahaya, section W+X, packer, entry point), pola script, LNK, autorun |
+| Database & Updates | Halaman khusus untuk update signature JSON, YARA, dan database ClamAV; status engine, sumber signature, ukuran DB, dan pemeliharaan SQLite |
+| ClamAV Intelligence | Dukungan `freshclam`/`clamscan` bila terpasang, atau unduh `main.cvd`/`daily.cvd` resmi via HTTPS lalu impor hash MD5/SHA1 ke SQLite; impor CVD/CLD lokal dan purge hash |
+| UI baru + ikon | Tema emerald/obsidian, sidebar rail, hero status perlindungan, kartu statistik, ikon aplikasi PNG/ICO untuk window, tray, EXE, dan installer |
 | Real-time & Download Guard | watchdog pada Downloads, Desktop, Documents, Temp, Startup, dan folder kustom |
 | Quarantine | Container terenkripsi (XOR keystream + HMAC-SHA256), restore terverifikasi, hapus permanen |
 | VirusTotal | Hash lookup API v3, cache SQLite, rate limiting, upload opsional (opt-in) |
@@ -38,8 +41,9 @@ VirusTotal API v3.
 ## 2. Struktur Proyek
 
 ```text
-an_av/
+ANAv/
 ├── main.py                  # Entry point: GUI, CLI headless, tray, boot scan
+├── bridge_server.py         # HTTP bridge lokal untuk front-end VB6
 ├── requirements.txt
 ├── config.py                # Path, konstanta, default config, helper platform
 ├── README.md
@@ -60,15 +64,21 @@ an_av/
 ├── database/
 │   └── db_manager.py        # SQLite: signature, cache, log, karantina, jadwal, whitelist
 ├── ui/
-│   ├── app_window.py        # Window utama, sidebar, tray, alert routing
-│   ├── views.py             # Dashboard, Scan, Quarantine, Shields, Network, Tools, Logs, Settings
-│   └── components.py        # Kartu, tabel, toggle, progress bar, tema
+│   ├── app_window.py        # Window utama, sidebar rail, tray, alert routing, ikon
+│   ├── views.py             # Dashboard, Scan, Quarantine, Shields, Network, Database, Tools, Logs, Settings
+│   └── components.py        # Kartu, tabel, toggle, progress bar, tema emerald
+├── assets/
+│   ├── anav.png             # Ikon aplikasi 512x512
+│   └── anav.ico             # Ikon Windows multi-resolusi
+├── installer/
+│   └── AnAV.iss             # Inno Setup: installer EXE Windows
 ├── data/
 │   ├── signatures.json      # Signature awal (termasuk EICAR)
 │   ├── ip_blacklist.txt     # Contoh blacklist IP/CIDR
 │   └── rules.yar            # Aturan YARA
+├── vb6_frontend/            # Klien native VB6 (opsional)
 └── tests/
-    └── test_core.py         # 26 tes fungsional
+    └── test_core.py         # 43 tes fungsional
 ```
 
 Catatan: `core/updater.py` ditambahkan agar logika update signature/YARA tidak
@@ -87,7 +97,7 @@ tercampur ke UI atau database.
 ### Langkah
 
 ```bash
-cd an_av
+cd ANAv
 python -m venv .venv
 
 # Windows
@@ -123,8 +133,11 @@ python main.py --cli --scan quick
 python main.py --cli --scan full --quiet
 python main.py --cli --scan custom --paths "C:\Users\Saya\Downloads" /home/saya/tmp
 
-# Update signature + YARA
+# Update signature + YARA dari sumber bawaan
 python main.py --update
+# Update database ClamAV (freshclam bila ada, atau unduh CVD resmi)
+python main.py --update-clamav
+# Update signature dari file/URL tertentu
 python main.py --update --source "https://contoh.com/signatures.json"
 
 # Scan saat logon (dijalankan oleh entri startup)
@@ -159,10 +172,12 @@ Alternatif manual pada `config.json`:
 Catatan privasi:
 - Lookup hanya mengirim **hash SHA-256**, bukan isi file.
 - Upload file hanya terjadi jika `vt_upload_unknown` diaktifkan **dan** file sudah
-  diklasifikasikan berbahaya secara lokal. Default: mati.
+  diklasifikasikan mencurigakan secara lokal. Default: mati.
 - Rate limit default 4 permintaan/menit (sesuai free tier). Respons 429 akan
   memblokir request selama 60 detik.
 - Hasil disimpan di SQLite (`vt_cache`) selama 7 hari.
+- Update signature/YARA dari URL mewajibkan HTTPS; HTTP hanya diizinkan untuk
+  loopback (`127.0.0.1`, `::1`, `localhost`) saat pengujian lokal.
 
 ---
 
@@ -171,6 +186,7 @@ Catatan privasi:
 | Platform | Folder data |
 |---|---|
 | Windows | `%APPDATA%\AnAV\` |
+| ClamAV | `%APPDATA%\AnAV\clamav\` (CVD/CLD dan hash lokal) |
 | Linux | `~/.local/share/an_av/` |
 | macOS | `~/Library/Application Support/AnAV/` |
 
@@ -442,7 +458,64 @@ PY
 
 ---
 
-## 12. Lisensi
+## 12. Build Windows EXE
+
+Workflow GitHub Actions `.github/workflows/build-windows.yml` membangun
+`AnAV.exe` pada Windows Server, lalu mengunggahnya sebagai artifact dan sebagai
+asset release saat tag `v*` di-push. Build manual di Windows:
+
+```bat
+python -m venv .venv
+.venv\Scripts\activate
+pip install --upgrade pip
+pip install -r requirements.txt pyinstaller
+
+pyinstaller --noconfirm --clean --onefile --windowed --name AnAV ^
+  --icon "assets\anav.ico" ^
+  --collect-all customtkinter --collect-all pystray --collect-all PIL ^
+  --collect-all watchdog --hidden-import yara --hidden-import pefile ^
+  --add-data "data;data" --add-data "assets;assets" main.py
+```
+
+Hasil ada di `dist\AnAV.exe`. Untuk membuat installer Windows:
+
+```bat
+choco install innosetup -y
+"C:\Program Files (x86)\Inno Setup 6\ISCC.exe" installer\AnAV.iss
+```
+
+Installer per-user dibuat di `dist-installer\AnAV-Setup-1.0.3.exe` dengan
+shortcut Start Menu, opsi shortcut Desktop, dan opsi start dengan Windows.
+Jalankan dari folder yang memiliki akses tulis ke `%APPDATA%\AnAV`.
+
+### Database ClamAV
+
+Halaman **Database** menyediakan:
+
+1. **Update ClamAV database** — memakai `freshclam` jika ditemukan di PATH
+   atau folder instalasi ClamAV; jika tidak, mengunduh `main.cvd` dan
+   `daily.cvd` resmi dari `https://database.clamav.net` melalui HTTPS.
+2. **Import ClamAV CVD** — memilih file `.cvd`, `.cld`, `.hdb`, `.hsb`,
+   `.mdb`, `.msb`, `.hdu`, atau `.hsu` secara lokal.
+3. **Purge ClamAV hashes** — menghapus hash hasil impor tanpa menghapus file
+   CVD yang tersimpan.
+4. **Update feeds** — mengatur URL signature JSON, YARA, URL ClamAV, dan
+   auto-refresh ClamAV bersama jadwal update.
+
+Hash ClamAV (MD5/SHA1) dimasukkan ke tabel `signatures` SQLite sehingga
+scanner multi-thread tetap cepat. `freshclam`/`clamscan` bersifat opsional;
+jalur unduh dan impor CVD tetap berfungsi tanpa instalasi ClamAV.
+
+Untuk klien VB6, buka `vb6_frontend\AnAV.vbp`, kompilasi
+`AnAVVB6.exe`, dan letakkan `vb6_frontend\vb6_config.ini` di samping executable.
+Detail ada di `vb6_frontend/README_VB6.md`.
+
+Untuk rilis produksi, tanda tangani binary dengan code-signing certificate dan
+verifikasi hash SHA-256 asset release sebelum distribusi.
+
+---
+
+## 13. Lisensi
 
 Kode disediakan apa adanya untuk tujuan pertahanan dan pembelajaran. Anda
 bertanggung jawab mematuhi hukum dan kebijakan organisasi saat menggunakan alat

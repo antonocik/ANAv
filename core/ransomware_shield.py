@@ -19,7 +19,7 @@ import time
 import uuid
 from collections import deque
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Set
+from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 
 import config
 
@@ -163,6 +163,9 @@ class RansomwareShield:
                 observer.join(timeout=3)
             except Exception:
                 LOGGER.debug("Shield observer shutdown issue", exc_info=True)
+        poll_thread, self._poll_thread = self._poll_thread, None
+        if poll_thread is not None and poll_thread is not threading.current_thread():
+            poll_thread.join(timeout=3)
         self.cleanup_canaries()
         self._emit("ransomware_shield_stopped", message="Canary protection stopped")
 
@@ -244,6 +247,7 @@ class RansomwareShield:
             self._record(resolved, kind)
         elif kind == "deleted":
             self._deletions.append(time.monotonic())
+            self._check_mass_deletion()
 
     def _record(self, path: str, kind: str) -> None:
         now = time.monotonic()
@@ -259,6 +263,7 @@ class RansomwareShield:
     def _check_mass_deletion(self) -> None:
         now = time.monotonic()
         recent = [ts for ts in self._deletions if now - ts <= MASS_DELETE_WINDOW]
+        self._deletions = recent
         if len(recent) >= MASS_DELETE_THRESHOLD:
             self._deletions.clear()
             self._trigger([], "mass_deletion")
@@ -287,53 +292,88 @@ class RansomwareShield:
     # ------------------------------------------------------------------
     # Response
     # ------------------------------------------------------------------
+    @staticmethod
+    def _matches_canary_access(open_paths: List[str], cmdline: str,
+                               canaries: Set[str]) -> bool:
+        """Return True only when the process touched a canary itself.
+
+        Matching every file in a protected folder would let an unrelated
+        backup, editor, or indexer be killed during an alert, so the stronger
+        signal (an open canary handle or a canary path in the command line) is
+        required.
+        """
+        normalised_canaries = {os.path.normcase(path) for path in canaries}
+        for handle_path in open_paths:
+            if os.path.normcase(str(handle_path)) in normalised_canaries:
+                return True
+        lowered = cmdline.lower()
+        return any(os.path.basename(path).lower() in lowered
+                   for path in normalised_canaries)
+
+    def simulate_tamper(self) -> Tuple[bool, str]:
+        """Safely modify every canary so the alert path can be tested.
+
+        The caller's own process is excluded from the culprit search, so this
+        demonstrates detection without terminating the application.
+        """
+        canaries = list(self._canaries)
+        if not canaries:
+            return False, "No canary file is deployed"
+        self._suppress_until = 0.0
+        tampered: List[str] = []
+        for path in canaries:
+            try:
+                Path(path).write_bytes(os.urandom(512))
+                tampered.append(path)
+            except OSError as exc:
+                LOGGER.warning("Could not tamper canary %s: %s", path, exc)
+        if not tampered:
+            return False, "No canary file could be modified"
+        self._events.clear()
+        self._last_trigger = 0.0
+        self._trigger(tampered, "canary_burst", allow_kill=False)
+        return True, f"Tampered {len(tampered)} canary file(s); an alert was raised"
+
     def _find_culprits(self) -> List[Dict[str, Any]]:
         if psutil is None:
             return []
         candidates: List[Dict[str, Any]] = []
-        protected = {os.path.normcase(path) for path in self._canaries}
-        protected_dirs = {os.path.normcase(path) for path in self._protected_dirs}
+        canaries = set(self._canaries)
         own_pid = os.getpid()
         for process in psutil.process_iter(["pid", "name", "exe", "cmdline"]):
             try:
-                if process.pid in (0, 4, own_pid):
+                if process.pid in (0, 1, 4, own_pid):
                     continue
                 info = process.info
                 open_files = []
                 try:
-                    open_files = process.open_files()
+                    open_files = [getattr(handle, "path", "")
+                                  for handle in process.open_files()]
                 except (psutil.AccessDenied, psutil.NoSuchProcess, OSError):
                     open_files = []
-                matched = False
-                for handle in open_files:
-                    handle_path = os.path.normcase(getattr(handle, "path", ""))
-                    if handle_path in protected or any(
-                            handle_path.startswith(directory + os.sep)
-                            for directory in protected_dirs):
-                        matched = True
-                        break
-                if not matched:
-                    cmdline = " ".join(info.get("cmdline") or []).lower()
-                    if any(os.path.basename(canary).lower() in cmdline for canary in protected):
-                        matched = True
-                if matched:
-                    candidates.append({
-                        "pid": process.pid,
-                        "name": info.get("name") or "unknown",
-                        "exe": info.get("exe") or "",
-                    })
+                cmdline = " ".join(info.get("cmdline") or [])
+                if not self._matches_canary_access(open_files, cmdline, canaries):
+                    continue
+                candidates.append({
+                    "pid": process.pid,
+                    "name": info.get("name") or "unknown",
+                    "exe": info.get("exe") or "",
+                })
             except (psutil.NoSuchProcess, psutil.AccessDenied, OSError):
                 continue
         return candidates
 
-    def _trigger(self, affected: List[str], reason: str) -> None:
+    def _trigger(self, affected: List[str], reason: str,
+                 allow_kill: bool = True) -> None:
         now = time.monotonic()
         if now - self._last_trigger < 20:
             return
         self._last_trigger = now
         culprits = self._find_culprits()
         killed: List[Dict[str, Any]] = []
-        kill_enabled = bool(self.cfg.get("ransomware.kill_process", True)) and psutil is not None
+        kill_enabled = (allow_kill
+                        and bool(self.cfg.get("ransomware.kill_process", True))
+                        and psutil is not None)
         if kill_enabled:
             for culprit in culprits:
                 try:

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import shutil
 import tempfile
 import time
@@ -51,13 +52,17 @@ class SignatureUpdater:
     def _fetch(self, source: str, suffix: str) -> Path:
         parsed = urlparse(source)
         if parsed.scheme in ("http", "https"):
-            if parsed.scheme == "http":
-                LOGGER.warning("Downloading updates over plain HTTP is not recommended")
+            loopback = {"127.0.0.1", "::1", "localhost"}
+            if parsed.scheme == "http" and (parsed.hostname or "").lower() not in loopback:
+                raise ValueError("Refusing insecure HTTP update source; use HTTPS")
             import requests
 
             response = requests.get(source, timeout=30, stream=True,
                                     headers={"User-Agent": f"AnAV/{config.APP_VERSION}"})
             response.raise_for_status()
+            final = urlparse(response.url)
+            if final.scheme == "http" and (final.hostname or "").lower() not in loopback:
+                raise ValueError("Update redirect downgraded to insecure HTTP")
             handle = tempfile.NamedTemporaryFile(delete=False, suffix=suffix)
             written = 0
             try:
@@ -78,8 +83,14 @@ class SignatureUpdater:
             raise FileNotFoundError(f"Update source not found: {source}")
         if local.stat().st_size > MAX_DOWNLOAD_BYTES:
             raise ValueError("Update file exceeds the size limit")
-        temporary = Path(tempfile.mkstemp(suffix=suffix)[1])
-        shutil.copy2(local, temporary)
+        fd, temporary_name = tempfile.mkstemp(suffix=suffix)
+        os.close(fd)
+        temporary = Path(temporary_name)
+        try:
+            shutil.copy2(local, temporary)
+        except Exception:
+            temporary.unlink(missing_ok=True)
+            raise
         return temporary
 
     # ------------------------------------------------------------------
@@ -142,7 +153,12 @@ class SignatureUpdater:
                     shutil.copy2(target, backup)
                 except OSError:
                     pass
-            shutil.copy2(temporary, target)
+            staging = target.with_name(target.name + ".new")
+            try:
+                shutil.copy2(temporary, staging)
+                os.replace(staging, target)
+            finally:
+                staging.unlink(missing_ok=True)
             if self.detector is not None:
                 self.detector.load_yara(force=True)
             self.db.set_value(LAST_YARA_UPDATE_KV, datetime.now().isoformat())

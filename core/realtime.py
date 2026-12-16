@@ -117,10 +117,12 @@ class RealtimeMonitor:
             self._observer = Observer(timeout=1)
             watched = self.watch_paths()
             scheduled = 0
+            scheduled_paths: List[str] = []
             for path in watched:
                 try:
                     self._observer.schedule(_Handler(self), path, recursive=True)
                     scheduled += 1
+                    scheduled_paths.append(path)
                 except (OSError, PermissionError) as exc:
                     LOGGER.warning("Cannot watch %s: %s", path, exc)
             if scheduled == 0:
@@ -130,13 +132,14 @@ class RealtimeMonitor:
                 return False
             self._observer.daemon = True
             self._observer.start()
-            self._watched = watched
+            self._watched = scheduled_paths
             self._running = True
-            self._worker = threading.Thread(target=self._worker_loop,
-                                            name="RealtimeScanner", daemon=True)
+            self._worker = threading.Thread(
+                target=self._worker_loop, args=(self._stop_event,),
+                name="RealtimeScanner", daemon=True)
             self._worker.start()
-        self._emit("realtime_started", paths=watched,
-                   message=f"Real-time protection active on {len(watched)} folders")
+        self._emit("realtime_started", paths=scheduled_paths,
+                   message=f"Real-time protection active on {scheduled} folders")
         return True
 
     def stop(self) -> None:
@@ -152,10 +155,9 @@ class RealtimeMonitor:
                 observer.join(timeout=3)
             except Exception:
                 LOGGER.debug("Observer shutdown issue", exc_info=True)
-        try:
-            self._queue.put_nowait(("", "__stop__"))
-        except queue.Full:
-            pass
+        worker, self._worker = self._worker, None
+        if worker is not None and worker is not threading.current_thread():
+            worker.join(timeout=3)
         self._emit("realtime_stopped", message="Real-time protection stopped")
 
     def reload(self) -> None:
@@ -175,7 +177,8 @@ class RealtimeMonitor:
             normalised = os.path.normcase(os.path.abspath(path))
         except (OSError, ValueError):
             return
-        if normalised.startswith(os.path.normcase(str(config.USER_DATA_DIR))):
+        user_data = os.path.normcase(str(config.USER_DATA_DIR))
+        if normalised == user_data or normalised.startswith(user_data + os.sep):
             return
         if self.detector.is_excluded(path):
             return
@@ -198,14 +201,13 @@ class RealtimeMonitor:
         except queue.Full:
             LOGGER.debug("Real-time queue full, dropping %s", path)
 
-    def _worker_loop(self) -> None:
-        while not self._stop_event.is_set():
+    def _worker_loop(self, stop_event: Optional[threading.Event] = None) -> None:
+        stop_event = stop_event or self._stop_event
+        while not stop_event.is_set():
             try:
                 path, kind = self._queue.get(timeout=0.5)
             except queue.Empty:
                 continue
-            if kind == "__stop__":
-                break
             try:
                 self._process(path, kind)
             except Exception:
@@ -246,9 +248,13 @@ class RealtimeMonitor:
             if now - self._last_alert.get(alert_key, 0) < 60:
                 return
             self._last_alert[alert_key] = now
+            if len(self._last_alert) > 5000:
+                self._last_alert = {key: ts for key, ts in self._last_alert.items()
+                                    if ts > now - 3600}
 
         action = ""
-        if result.verdict == "malicious" and self.quarantine is not None:
+        if (result.verdict == "malicious" and self.quarantine is not None
+                and self.cfg.get("scan.auto_quarantine", True)):
             entry = self.quarantine.quarantine_file(str(file_path), result)
             if entry:
                 action = "quarantined" if entry.get("original_removed") else "quarantine_partial"
@@ -256,8 +262,14 @@ class RealtimeMonitor:
             path=str(file_path), verdict=result.verdict, score=result.score,
             sha256=result.sha256, reasons=result.reasons, engine=result.engine,
             action=action, scan_id="realtime")
-        is_download = any(str(file_path).startswith(str(folder))
-                          for folder in config.get_download_dirs())
+        is_download = False
+        try:
+            resolved = file_path.resolve()
+            is_download = any(
+                resolved.is_relative_to(folder.resolve())
+                for folder in config.get_download_dirs())
+        except (OSError, ValueError):
+            is_download = False
         payload = result.as_dict()
         payload.update({"type": "file_threat", "action": action,
                         "detection_id": detection_id, "event": kind,

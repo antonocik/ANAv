@@ -14,13 +14,23 @@ from __future__ import annotations
 
 import argparse
 import logging
+import os
 import sys
 import threading
 import time
+import traceback
 from logging.handlers import RotatingFileHandler
 from typing import Any, Dict, List, Optional
 
 import config
+
+# A PyInstaller --windowed build has no console streams. Boot scans and CLI
+# helpers still call print(), so route them to the null device instead of
+# crashing on a None stream.
+if sys.stdout is None:
+    sys.stdout = open(os.devnull, "w", encoding="utf-8")
+if sys.stderr is None:
+    sys.stderr = open(os.devnull, "w", encoding="utf-8")
 
 LOGGER = logging.getLogger("antivirus")
 
@@ -32,7 +42,10 @@ def setup_logging(verbose: bool = False) -> None:
     try:
         config.LOG_DIR.mkdir(parents=True, exist_ok=True)
         log_file = config.LOG_DIR / "antivirus.log"
-        max_mb = max(1, int(config.CONFIG.get("logging.max_log_mb", 5)))
+        try:
+            max_mb = max(1, int(config.CONFIG.get("logging.max_log_mb", 5)))
+        except (TypeError, ValueError):
+            max_mb = 5
         handlers: List[logging.Handler] = [
             RotatingFileHandler(log_file, maxBytes=max_mb * 1024 * 1024,
                                 backupCount=3, encoding="utf-8")
@@ -57,6 +70,11 @@ def _excepthook(exc_type, exc_value, exc_tb) -> None:
     if issubclass(exc_type, KeyboardInterrupt):
         return
     LOGGER.critical("Unhandled exception", exc_info=(exc_type, exc_value, exc_tb))
+    if sys.stderr is not None:
+        try:
+            traceback.print_exception(exc_type, exc_value, exc_tb, file=sys.stderr)
+        except Exception:
+            pass
 
 
 sys.excepthook = _excepthook
@@ -109,7 +127,7 @@ def run_cli_scan(scan_type: str, paths: Optional[List[str]] = None,
 
     if not scanner.start(scan_type=scan_type, paths=paths):
         print("No scannable paths were found.", file=sys.stderr)
-        db.close()
+        db.close_all()
         return 2
 
     last_line = 0.0
@@ -139,7 +157,7 @@ def run_cli_scan(scan_type: str, paths: Optional[List[str]] = None,
     for detection in detections:
         print(f"  - {detection.get('verdict')}: {detection.get('path')} "
               f"({detection.get('threat_name')})")
-    db.close()
+    db.close_all()
     return 1 if int(info.get("threats", 0)) > 0 else 0
 
 
@@ -153,11 +171,17 @@ def run_boot_scan() -> int:
     return code
 
 
-def run_update(source: Optional[str] = None) -> int:
+def run_update(source: Optional[str] = None, clamav: bool = False) -> int:
+    from core.clamav import ClamAVManager
+
     db, updater, cloud, detector, quarantine, scanner = build_engines()
-    result = updater.update_all() if source is None else updater.update_signatures(source)
+    if clamav:
+        result = ClamAVManager(db, config.CONFIG, detector).update()
+    else:
+        result = (updater.update_all() if source is None
+                  else updater.update_signatures(source))
     print(result.get("message", "Update finished"))
-    db.close()
+    db.close_all()
     return 0 if result.get("ok") else 1
 
 
@@ -166,6 +190,13 @@ def run_update(source: Optional[str] = None) -> int:
 # ---------------------------------------------------------------------------
 def build_tray_image(size: int = 64):
     from PIL import Image, ImageDraw
+
+    if config.ICON_PNG.exists():
+        try:
+            with Image.open(config.ICON_PNG) as icon:
+                return icon.convert("RGBA").resize((size, size), Image.LANCZOS)
+        except Exception:
+            LOGGER.debug("Could not load application icon for tray", exc_info=True)
 
     image = Image.new("RGBA", (size, size), (0, 0, 0, 0))
     draw = ImageDraw.Draw(image)
@@ -281,6 +312,8 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
                         help="run the logon-time scan and unregister it")
     parser.add_argument("--update", action="store_true",
                         help="update signatures and YARA rules, then exit")
+    parser.add_argument("--update-clamav", action="store_true",
+                        help="update the ClamAV database, then exit")
     parser.add_argument("--source", default=None,
                         help="local path or URL for --update")
     parser.add_argument("--minimized", action="store_true",
@@ -308,8 +341,8 @@ def main(argv: Optional[List[str]] = None) -> int:
 
     if args.boot_scan:
         return run_boot_scan()
-    if args.update:
-        return run_update(args.source)
+    if args.update or args.update_clamav:
+        return run_update(args.source, clamav=args.update_clamav)
     if args.cli or args.scan:
         scan_type = args.scan or "quick"
         if scan_type == "custom" and not args.paths:

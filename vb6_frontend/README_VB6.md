@@ -71,7 +71,7 @@ requirements.txt
 1. Install the Python dependencies:
 
 ```bat
-cd C:\path\to\an_av
+cd C:\path\to\ANAv
 pip install -r requirements.txt
 ```
 
@@ -125,7 +125,7 @@ If VB6 reports `bridge_server.py was not found`, set an absolute path:
 
 ```ini
 [engine]
-script=C:\path\to\an_av\bridge_server.py
+script=C:\path\to\ANAv\bridge_server.py
 python=C:\path\to\Python\pythonw.exe
 ```
 
@@ -145,9 +145,27 @@ python=C:\path\to\Python\pythonw.exe
 | Camera/microphone monitor | Shields | `core/privacy_guard.py` |
 | Network and IP blacklist | Network | `core/network_monitor.py` |
 | Scheduled scans and updates | Settings | `core/scheduler.py` |
+| ClamAV database update/import | Settings / Database (new) | `core/clamav.py` |
 | File shredder and junk cleaner | Tools | `core/tools.py` |
 | Detection history | Logs | `database/db_manager.py` |
 | Tray icon, toast, Allow/Block | All pages | VB6 modules |
+
+### Database and ClamAV endpoints
+
+The new Database page in the Python UI uses these token-protected endpoints;
+the same endpoints are available to a VB6 screen if you add one:
+
+```text
+GET  /api/clamav.txt            ClamAV engine, database files, imported count
+POST /api/update/signatures     refresh local JSON signatures
+POST /api/update/yara           refresh YARA rules
+POST /api/update/clamav         start freshclam or CVD download in background
+POST /api/clamav/import         path=<local .cvd/.cld/.hdb/.hsb/...>
+POST /api/clamav/purge          remove imported ClamAV hashes
+```
+
+`/api/update/clamav` returns immediately; poll `/api/clamav.txt` or the event
+stream for `clamav_update_finished`.
 
 ## 6. Safe testing
 

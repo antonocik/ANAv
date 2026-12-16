@@ -12,21 +12,24 @@ import customtkinter as ctk
 # ---------------------------------------------------------------------------
 # Palette
 # ---------------------------------------------------------------------------
-BG = "#0A0E14"
-SIDEBAR = "#0F141C"
-SURFACE = "#141B24"
-SURFACE_ALT = "#1A2431"
-SURFACE_HOVER = "#22303F"
-BORDER = "#243040"
-TEXT = "#E6EDF3"
-MUTED = "#8A98A8"
-ACCENT = "#3B82F6"
-ACCENT_HOVER = "#2563EB"
-GREEN = "#22C55E"
-RED = "#EF4444"
-AMBER = "#F59E0B"
-PURPLE = "#A855F7"
-CYAN = "#06B6D4"
+BG = "#05100D"
+SIDEBAR = "#071612"
+SURFACE = "#0C211C"
+SURFACE_ALT = "#11302A"
+SURFACE_HOVER = "#18443A"
+BORDER = "#1B3B33"
+TEXT = "#E8F7F2"
+MUTED = "#82A9A0"
+ACCENT = "#0D9488"
+ACCENT_HOVER = "#0F766E"
+ACCENT_BRIGHT = "#2DD4BF"
+ACCENT_SOFT = "#0A3833"
+ON_ACCENT = "#F0FDFA"
+GREEN = "#34D399"
+RED = "#FB7185"
+AMBER = "#FBBF24"
+PURPLE = "#A78BFA"
+CYAN = "#22D3EE"
 
 FONT_FAMILY = "Segoe UI" if platform.system() == "Windows" else "DejaVu Sans"
 MONO_FAMILY = "Consolas" if platform.system() == "Windows" else "DejaVu Sans Mono"
@@ -108,29 +111,28 @@ class Card(ctk.CTkFrame):
     def __init__(self, master, title: str = "", subtitle: str = "",
                  accent: Optional[str] = None, **kwargs):
         kwargs.setdefault("fg_color", SURFACE)
-        kwargs.setdefault("corner_radius", 12)
+        kwargs.setdefault("corner_radius", 14)
         kwargs.setdefault("border_width", 1)
         kwargs.setdefault("border_color", BORDER)
         super().__init__(master, **kwargs)
         self.grid_columnconfigure(0, weight=1)
-        row = 0
+        ctk.CTkFrame(self, height=3, fg_color=accent or ACCENT,
+                     corner_radius=2).grid(row=0, column=0, sticky="ew",
+                                           padx=14, pady=(8, 0))
+        row = 1
         if title:
             header = ctk.CTkFrame(self, fg_color="transparent")
-            header.grid(row=0, column=0, sticky="ew", padx=16, pady=(14, 6))
+            header.grid(row=1, column=0, sticky="ew", padx=16, pady=(10, 4))
             header.grid_columnconfigure(0, weight=1)
-            ctk.CTkLabel(header, text=title, font=font(14, "bold"),
+            ctk.CTkLabel(header, text=title, font=font(13, "bold"),
                          text_color=TEXT, anchor="w").grid(row=0, column=0, sticky="w")
             if subtitle:
-                ctk.CTkLabel(header, text=subtitle, font=font(11),
+                ctk.CTkLabel(header, text=subtitle, font=font(10),
                              text_color=MUTED, anchor="w").grid(row=1, column=0, sticky="w")
-            if accent:
-                ctk.CTkFrame(header, width=4, height=28, fg_color=accent,
-                             corner_radius=2).grid(row=0, column=1, rowspan=2,
-                                                   padx=(8, 0), sticky="e")
-            row = 1
+            row = 2
         self.body = ctk.CTkFrame(self, fg_color="transparent")
         self.body.grid(row=row, column=0, sticky="nsew", padx=16,
-                       pady=(6, 14) if title else 14)
+                       pady=(4, 14) if title else 14)
         self.grid_rowconfigure(row, weight=1)
         self.body.grid_columnconfigure(0, weight=1)
 
@@ -138,20 +140,25 @@ class Card(ctk.CTkFrame):
 class StatCard(ctk.CTkFrame):
     def __init__(self, master, title: str, value: str = "0", subtitle: str = "",
                  accent: str = ACCENT, glyph: str = "\u25C6"):
-        super().__init__(master, fg_color=SURFACE, corner_radius=12,
+        super().__init__(master, fg_color=SURFACE, corner_radius=14,
                          border_width=1, border_color=BORDER)
         self.grid_columnconfigure(1, weight=1)
-        ctk.CTkFrame(self, width=4, fg_color=accent, corner_radius=2).grid(
-            row=0, column=0, rowspan=3, sticky="ns", padx=(10, 8), pady=12)
-        ctk.CTkLabel(self, text=f"{glyph}  {title}", font=font(11),
+        badge = ctk.CTkFrame(self, width=42, height=42, fg_color=ACCENT_SOFT,
+                             corner_radius=12)
+        badge.grid(row=0, column=0, rowspan=3, padx=(12, 10), pady=14,
+                   sticky="n")
+        badge.grid_propagate(False)
+        ctk.CTkLabel(badge, text=glyph, font=font(19, "bold"),
+                     text_color=accent).place(relx=0.5, rely=0.5, anchor="center")
+        ctk.CTkLabel(self, text=title.upper(), font=font(9, "bold"),
                      text_color=MUTED, anchor="w").grid(
-            row=0, column=1, sticky="w", padx=(4, 12), pady=(12, 0))
-        self.value_label = ctk.CTkLabel(self, text=value, font=font(26, "bold"),
+            row=0, column=1, sticky="w", padx=(0, 12), pady=(14, 0))
+        self.value_label = ctk.CTkLabel(self, text=value, font=font(27, "bold"),
                                         text_color=TEXT, anchor="w")
-        self.value_label.grid(row=1, column=1, sticky="w", padx=(4, 12))
+        self.value_label.grid(row=1, column=1, sticky="w", padx=(0, 12))
         self.subtitle_label = ctk.CTkLabel(self, text=subtitle, font=font(10),
                                            text_color=MUTED, anchor="w")
-        self.subtitle_label.grid(row=2, column=1, sticky="w", padx=(4, 12), pady=(0, 12))
+        self.subtitle_label.grid(row=2, column=1, sticky="w", padx=(0, 12), pady=(0, 14))
 
     def update_value(self, value: Any, subtitle: Optional[str] = None) -> None:
         self.value_label.configure(text=str(value))
@@ -161,13 +168,13 @@ class StatCard(ctk.CTkFrame):
 
 class StatusPill(ctk.CTkFrame):
     def __init__(self, master, text: str = "", color: str = MUTED, width: int = 0):
-        super().__init__(master, fg_color=SURFACE_ALT, corner_radius=10,
+        super().__init__(master, fg_color=ACCENT_SOFT, corner_radius=12,
                          border_width=1, border_color=BORDER)
         self.dot = ctk.CTkLabel(self, text="\u25CF", font=font(10), text_color=color)
-        self.dot.grid(row=0, column=0, padx=(10, 4), pady=4)
+        self.dot.grid(row=0, column=0, padx=(11, 5), pady=5)
         self.label = ctk.CTkLabel(self, text=text, font=font(10, "bold"),
                                   text_color=TEXT)
-        self.label.grid(row=0, column=1, padx=(0, 10), pady=4)
+        self.label.grid(row=0, column=1, padx=(0, 11), pady=5)
         if width:
             self.configure(width=width)
 
@@ -194,7 +201,7 @@ class ToggleRow(ctk.CTkFrame):
                          text_color=MUTED, anchor="w", justify="left",
                          wraplength=560).grid(row=1, column=0, sticky="w")
         self.switch = ctk.CTkSwitch(self, text="", width=44, height=22,
-                                    progress_color=GREEN if enabled else BORDER,
+                                    progress_color=ACCENT_BRIGHT if enabled else BORDER,
                                     button_color=TEXT, button_hover_color=TEXT,
                                     command=self._on_toggle)
         self.switch.grid(row=0, column=1, sticky="e", padx=(4, 0))
@@ -202,7 +209,7 @@ class ToggleRow(ctk.CTkFrame):
 
     def _on_toggle(self) -> None:
         self._enabled = bool(self.switch.get())
-        self.switch.configure(progress_color=GREEN if self._enabled else BORDER)
+        self.switch.configure(progress_color=ACCENT_BRIGHT if self._enabled else BORDER)
         if self._command:
             self._command(self._enabled)
 
@@ -212,7 +219,7 @@ class ToggleRow(ctk.CTkFrame):
             self.switch.select()
         else:
             self.switch.deselect()
-        self.switch.configure(progress_color=GREEN if value else BORDER)
+        self.switch.configure(progress_color=ACCENT_BRIGHT if value else BORDER)
         if notify and self._command:
             self._command(bool(value))
 
@@ -350,8 +357,11 @@ class ScanProgressPanel(ctk.CTkFrame):
                   f"ETA {info.get('eta_text', '0s')}  |  "
                   f"{info.get('total', 0):,} files queued"))
         status_value = str(info.get("status", "idle"))
-        if status_value in ("running", "preparing"):
+        if status_value == "running":
             self.pause_button.configure(state="normal", text="Pause")
+            self.stop_button.configure(state="normal")
+        elif status_value == "preparing":
+            self.pause_button.configure(state="disabled", text="Pause")
             self.stop_button.configure(state="normal")
         elif status_value == "paused":
             self.pause_button.configure(state="normal", text="Resume")

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import ipaddress
 import logging
+import os
 import threading
 import time
 from pathlib import Path
@@ -39,6 +40,7 @@ class NetworkMonitor:
         self._blacklist: List[Any] = []
         self._blacklist_raw: List[str] = []
         self._last_alert: Dict[str, float] = {}
+        self._last_access_alert = 0.0
         self._last_scan = 0.0
         self.load_blacklist()
 
@@ -145,7 +147,11 @@ class NetworkMonitor:
         try:
             connections = psutil.net_connections(kind="inet")
         except (psutil.AccessDenied, PermissionError):
-            self._emit("error", message=config.admin_required_message("Full network connection listing"))
+            now = time.monotonic()
+            if now - self._last_access_alert > 300:
+                self._last_access_alert = now
+                self._emit("error", message=config.admin_required_message(
+                    "Full network connection listing"))
             connections = []
         except (OSError, psutil.Error) as exc:
             LOGGER.debug("net_connections failed: %s", exc)
@@ -218,6 +224,8 @@ class NetworkMonitor:
     def kill_process(self, pid: int) -> Tuple[bool, str]:
         if psutil is None:
             return False, "psutil is not available"
+        if pid <= 0 or pid in (1, 4, os.getpid()):
+            return False, "Refusing to terminate a protected process"
         try:
             process = psutil.Process(pid)
             name = process.name()
@@ -227,6 +235,8 @@ class NetworkMonitor:
             return False, "Process already exited"
         except (psutil.AccessDenied, PermissionError):
             return False, config.admin_required_message("Terminating this process")
+        except psutil.Error as exc:
+            return False, str(exc)
         except OSError as exc:
             return False, str(exc)
 

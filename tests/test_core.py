@@ -5,8 +5,12 @@ Run with: python -m pytest tests -q
 
 from __future__ import annotations
 
+import gzip
+import hashlib
+import io
 import json
 import os
+import tarfile
 import time
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -14,6 +18,7 @@ from pathlib import Path
 import pytest
 
 from config import ConfigManager
+from core.clamav import ClamAVManager
 from core.detector import DetectionResult, Detector
 from core.network_monitor import NetworkMonitor
 from core.persistence_guard import HostsShield, PersistenceGuard
@@ -40,7 +45,7 @@ def cfg(tmp_path: Path) -> ConfigManager:
 def db(tmp_path: Path) -> DatabaseManager:
     database = DatabaseManager(tmp_path / "test.db")
     yield database
-    database.close()
+    database.close_all()
 
 
 @pytest.fixture()
@@ -390,3 +395,306 @@ def test_persistence_suspicious_entry_heuristic(db: DatabaseManager,
         "command": "C:\\Users\\x\\AppData\\Local\\Temp\\drop.exe", "source": "registry"})
     assert not guard._looks_suspicious({
         "command": "C:\\Program Files\\Vendor\\App\\app.exe", "source": "registry"})
+
+
+def test_privacy_trust_matches_display_name(db: DatabaseManager, cfg: ConfigManager,
+                                            monkeypatch) -> None:
+    pytest.importorskip("psutil")
+    from core.privacy_guard import PrivacyGuard
+
+    events = []
+    guard = PrivacyGuard(db, cfg, on_event=events.append)
+    entry = {
+        "key": "webcam|HKCU|Zoom", "name": "Zoom", "path": "/opt/zoom",
+        "device": "webcam", "source": "test",
+    }
+    monkeypatch.setattr(guard, "_linux_device_users", lambda: [entry])
+    guard.trust("Zoom")
+    assert guard.check_once() == [entry]
+    assert not any(event.get("type") == "privacy_access" for event in events)
+
+    guard.untrust("zoom")
+    assert cfg.get("privacy.trusted_apps") == []
+
+
+def test_ransomware_mass_deletion_triggers_without_canary_touch(
+        db: DatabaseManager, cfg: ConfigManager, tmp_path: Path) -> None:
+    cfg.set("ransomware.canary_dirs", [str(tmp_path)])
+    cfg.set("ransomware.canary_count", 1)
+    cfg.set("ransomware.kill_process", False)
+    events = []
+    shield = RansomwareShield(db, cfg, on_event=events.append)
+    assert shield.deploy_canaries()
+    shield._suppress_until = 0
+    for index in range(20):
+        shield._on_fs_event(str(tmp_path / f"normal-{index}.txt"), "deleted")
+    assert any(event.get("type") == "ransomware_detected" and
+               event.get("reason") == "mass_deletion" for event in events)
+    shield.cleanup_canaries()
+
+
+def test_ransomware_culprit_matching_requires_canary_access() -> None:
+    canary = "/home/user/Documents/.~AV_Canary_test.docx"
+    assert RansomwareShield._matches_canary_access(
+        ["/home/user/Documents/report.docx"], "editor report.docx", {canary}) is False
+    assert RansomwareShield._matches_canary_access(
+        [canary], "editor", {canary}) is True
+    assert RansomwareShield._matches_canary_access(
+        [], f"python encrypt.py {canary}", {canary}) is True
+
+
+def test_scheduler_monthly_across_year_boundary(db: DatabaseManager,
+                                                cfg: ConfigManager) -> None:
+    class DummyEngine:
+        is_running = False
+
+        def start(self, scan_type="quick", paths=None):
+            return True
+
+    scheduler = ScanScheduler(db, cfg, DummyEngine())
+    schedule_id = db.add_schedule("monthly", "quick", "monthly", "00:00")
+    db.mark_schedule_run(schedule_id, when="2025-01-01T00:00:00")
+    schedule = db.list_schedules()[0]
+    now = datetime(2026, 1, 1, 12, 0, 0)
+    assert scheduler._is_due(schedule, now)
+
+
+def test_bridge_last_scan_fields_use_db_columns() -> None:
+    from bridge_server import last_scan_fields
+
+    fields = last_scan_fields({
+        "scan_type": "custom", "status": "completed", "files": 42,
+        "threats": 2, "ts": "2026-01-01T00:00:00+00:00",
+    })
+    assert fields["last_scan_files"] == 42
+    assert fields["last_scan_time"] == "2026-01-01T00:00:00+00:00"
+
+
+def test_scanner_skips_windows_system_directories(db: DatabaseManager,
+                                                  cfg: ConfigManager) -> None:
+    scanner = ScanEngine(db, Detector(db, cfg), cfg)
+    assert scanner._should_skip_dir("WinSxS", r"C:\Windows\WinSxS")
+    assert scanner._should_skip_dir("Installer", r"C:\Windows\Installer")
+    assert not scanner._should_skip_dir("Projects", r"C:\Users\me\Projects")
+
+
+def test_boot_scan_arguments_support_frozen_build(monkeypatch) -> None:
+    import sys
+    from core.scanner import boot_scan_arguments
+
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    assert boot_scan_arguments() == [sys.executable, "--boot-scan"]
+    monkeypatch.delattr(sys, "frozen", raising=False)
+    arguments = boot_scan_arguments()
+    assert arguments[-1] == "--boot-scan"
+    assert arguments[0]
+    assert arguments[1].endswith("main.py")
+
+
+def test_bridge_custom_schedule_stores_paths(db: DatabaseManager) -> None:
+    from bridge_server import BridgeService
+
+    service = object.__new__(BridgeService)
+    service.db = db
+    ok, _message = service.add_schedule({
+        "name": "custom", "type": "custom", "freq": "daily", "time": "02:00",
+    })
+    assert not ok
+    ok, _message = service.add_schedule({
+        "name": "custom", "type": "custom", "freq": "daily", "time": "02:00",
+        "paths": "/tmp|/var/tmp",
+    })
+    assert ok
+    assert db.list_schedules()[0]["paths"] == ["/tmp", "/var/tmp"]
+
+
+def test_virustotal_test_connection_works_while_disabled(
+        db: DatabaseManager, cfg: ConfigManager, monkeypatch) -> None:
+    from core.cloud_lookup import CloudLookup
+
+    class FakeResponse:
+        status_code = 200
+
+        @staticmethod
+        def json():
+            return {"data": {"attributes": {
+                "last_analysis_stats": {"malicious": 1, "harmless": 70},
+                "last_analysis_results": {},
+            }}}
+
+    cfg.set("cloud.virustotal_api_key", "test-key", save=False)
+    cfg.set("cloud.virustotal_enabled", False, save=False)
+    cloud = CloudLookup(db, cfg)
+    monkeypatch.setattr(cloud._session, "get", lambda *args, **kwargs: FakeResponse())
+    result = cloud.test_connection()
+    assert result["ok"], result
+
+
+def test_quarantine_delete_overwrites_entire_container(tmp_path: Path,
+                                                       monkeypatch) -> None:
+    target = tmp_path / "large.bin"
+    payload = b"A" * (3 * 1024 * 1024)
+    target.write_bytes(payload)
+    captured = {}
+    original_unlink = Path.unlink
+
+    def capture_unlink(self, *args, **kwargs):
+        if self == target:
+            captured["data"] = target.read_bytes()
+        return original_unlink(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "unlink", capture_unlink)
+    QuarantineManager._overwrite_then_remove(target)
+    assert not target.exists()
+    assert captured["data"] == b"\x00" * len(payload)
+
+
+def test_quarantine_db_failure_restores_original(db: DatabaseManager,
+                                                 cfg: ConfigManager,
+                                                 tmp_path: Path,
+                                                 monkeypatch) -> None:
+    manager = QuarantineManager(db, cfg, vault_dir=tmp_path / "vault")
+    sample = tmp_path / "payload.bin"
+    payload = b"important" * 200
+    sample.write_bytes(payload)
+    result = DetectionResult(path=str(sample), verdict="malicious",
+                             sha256=Detector.hash_file(str(sample))[0])
+
+    def fail(*args, **kwargs):
+        raise RuntimeError("database unavailable")
+
+    monkeypatch.setattr(db, "add_quarantine", fail)
+    assert manager.quarantine_file(str(sample), result) is None
+    assert sample.read_bytes() == payload
+    assert not list((tmp_path / "vault").glob("*.qtn"))
+
+
+def test_executable_hidden_in_modern_office_extension(detector: Detector,
+                                                      tmp_path: Path) -> None:
+    sample = tmp_path / "report.docx"
+    sample.write_bytes(b"MZ" + os.urandom(2048))
+    result = detector.scan_file(str(sample))
+    assert result.verdict in ("malicious", "suspicious")
+    assert any("Executable content" in reason for reason in result.reasons)
+
+
+def test_persistence_command_change_is_new_entry(db: DatabaseManager,
+                                                 cfg: ConfigManager,
+                                                 monkeypatch) -> None:
+    guard = PersistenceGuard(db, cfg)
+    old_command = r"C:\Program Files\Vendor\app.exe"
+    old_id = f"HKCU\\Run|Vendor|{guard._fingerprint(old_command)}"
+    guard._baseline = {old_id: {"id": old_id, "name": "Vendor",
+                                "command": old_command, "location": "HKCU\\Run",
+                                "source": "registry", "hive": "HKCU",
+                                "subkey": r"Software\Microsoft\Windows\CurrentVersion\Run"}}
+    new_command = r"C:\Users\x\AppData\Local\Temp\drop.exe"
+    new_id = f"HKCU\\Run|Vendor|{guard._fingerprint(new_command)}"
+    changed = {new_id: {"id": new_id, "name": "Vendor", "command": new_command,
+                        "location": "HKCU\\Run", "source": "registry",
+                        "hive": "HKCU",
+                        "subkey": r"Software\Microsoft\Windows\CurrentVersion\Run"}}
+    monkeypatch.setattr(guard, "snapshot", lambda: changed)
+    events = []
+    guard.on_event = events.append
+    guard.check_once()
+    assert any(event.get("type") == "startup_new" for event in events)
+    assert new_id in guard.pending_entries()[0]["id"]
+
+
+def test_tampered_quarantine_does_not_overwrite_target(
+        db: DatabaseManager, cfg: ConfigManager, tmp_path: Path) -> None:
+    manager = QuarantineManager(db, cfg, vault_dir=tmp_path / "vault")
+    sample = tmp_path / "payload.bin"
+    sample.write_bytes(b"payload-data" * 100)
+    result = DetectionResult(path=str(sample), verdict="malicious",
+                             sha256=Detector.hash_file(str(sample))[0])
+    entry = manager.quarantine_file(str(sample), result)
+    container = Path(entry["q_path"])
+    data = bytearray(container.read_bytes())
+    data[-40] ^= 0xFF
+    container.write_bytes(bytes(data))
+    target = tmp_path / "keep.bin"
+    target.write_bytes(b"safe-data")
+    ok, _message = manager.restore(int(entry["id"]), target_path=str(target),
+                                   overwrite=True)
+    assert not ok
+    assert target.read_bytes() == b"safe-data"
+    assert not list(tmp_path.glob("*.restore"))
+
+
+def _make_cvd(path: Path, members: Dict[str, bytes]) -> None:
+    archive = io.BytesIO()
+    with tarfile.open(fileobj=archive, mode="w") as tar:
+        for name, payload in members.items():
+            info = tarfile.TarInfo(name)
+            info.size = len(payload)
+            tar.addfile(info, io.BytesIO(payload))
+    header = b"ClamAV-VDB:" + b"0" * (512 - len(b"ClamAV-VDB:"))
+    path.write_bytes(header + gzip.compress(archive.getvalue()) + b"\x00" * 512)
+
+
+def test_clamav_md5_hash_database_detects_file(db: DatabaseManager,
+                                               cfg: ConfigManager,
+                                               detector: Detector,
+                                               tmp_path: Path) -> None:
+    cfg.set("clamav.database_dir", str(tmp_path / "clamdb"))
+    manager = ClamAVManager(db, cfg, detector)
+    sample = tmp_path / "sample.bin"
+    payload = b"clamav-md5-test-payload"
+    sample.write_bytes(payload)
+    md5 = hashlib.md5(payload).hexdigest()
+    hash_file = tmp_path / "daily.hdb"
+    hash_file.write_text(f"{md5}:{len(payload)}:ClamAV.Test.MD5\n", encoding="utf-8")
+    result = manager.import_file(hash_file)
+    assert result["ok"], result
+    assert result["imported"] == 1
+    detection = detector.scan_file(str(sample))
+    assert detection.verdict == "malicious"
+    assert detection.threat_name == "ClamAV.Test.MD5"
+
+
+def test_clamav_sha1_hash_database_detects_file(db: DatabaseManager,
+                                                cfg: ConfigManager,
+                                                detector: Detector,
+                                                tmp_path: Path) -> None:
+    cfg.set("clamav.database_dir", str(tmp_path / "clamdb"))
+    manager = ClamAVManager(db, cfg, detector)
+    sample = tmp_path / "sha1-sample.bin"
+    payload = b"clamav-sha1-test-payload"
+    sample.write_bytes(payload)
+    sha1 = hashlib.sha1(payload).hexdigest()
+    hash_file = tmp_path / "daily.hsb"
+    hash_file.write_text(f"{sha1}:{len(payload)}:ClamAV.Test.SHA1\n", encoding="utf-8")
+    assert manager.import_file(hash_file)["ok"]
+    detection = detector.scan_file(str(sample))
+    assert detection.verdict == "malicious"
+    assert detection.threat_name == "ClamAV.Test.SHA1"
+
+
+def test_clamav_cvd_import_and_status(db: DatabaseManager, cfg: ConfigManager,
+                                      detector: Detector, tmp_path: Path) -> None:
+    cfg.set("clamav.database_dir", str(tmp_path / "clamdb"))
+    manager = ClamAVManager(db, cfg, detector)
+    payload = b"clamav-cvd-test-payload"
+    md5 = hashlib.md5(payload).hexdigest()
+    sha1 = hashlib.sha1(payload).hexdigest()
+    cvd = tmp_path / "daily.cvd"
+    _make_cvd(cvd, {
+        "daily.hdb": f"{md5}:{len(payload)}:ClamAV.CVD.MD5\n".encode(),
+        "daily.hsb": f"{sha1}:{len(payload)}:ClamAV.CVD.SHA1\n".encode(),
+        "daily.ndb": b"unsupported:0:*:deadbeef\n",
+    })
+    result = manager.import_file(cvd)
+    assert result["ok"], result
+    assert result["imported"] == 2
+    status = manager.status()
+    assert status["imported"] == 2
+    assert status["database_file_count"] == 1
+    assert db.signature_count("clamav") == 2
+    sample = tmp_path / "cvd-sample.bin"
+    sample.write_bytes(payload)
+    assert detector.scan_file(str(sample)).verdict == "malicious"
+    removed = manager.purge_imported()
+    assert removed == 2
+    assert db.signature_count("clamav") == 0

@@ -136,9 +136,10 @@ class PersistenceGuard:
                         except OSError:
                             break
                         index += 1
-                        key_id = f"{label}|{name}"
+                        command = str(value)
+                        key_id = f"{label}|{name}|{self._fingerprint(command)}"
                         entries[key_id] = {
-                            "id": key_id, "name": name, "command": str(value),
+                            "id": key_id, "name": name, "command": command,
                             "location": label, "source": "registry",
                             "hive": "HKCU" if hive == winreg.HKEY_CURRENT_USER else "HKLM",
                             "subkey": subkey,
@@ -160,7 +161,12 @@ class PersistenceGuard:
                 for item in folder.iterdir():
                     if not item.is_file():
                         continue
-                    key_id = f"startup|{item}"
+                    try:
+                        stat_result = item.stat()
+                    except OSError:
+                        continue
+                    key_id = (f"startup|{item}|{stat_result.st_mtime_ns}|"
+                              f"{stat_result.st_size}")
                     entries[key_id] = {
                         "id": key_id, "name": item.name, "command": str(item),
                         "location": str(folder), "source": "startup_folder",
@@ -181,6 +187,10 @@ class PersistenceGuard:
     # ------------------------------------------------------------------
     # Detection
     # ------------------------------------------------------------------
+    @staticmethod
+    def _fingerprint(value: str) -> str:
+        return hashlib.sha256(value.encode("utf-8", "replace")).hexdigest()[:12]
+
     def check_once(self) -> None:
         current = self.snapshot()
         new_entries = [entry for key, entry in current.items() if key not in self._baseline]
@@ -265,8 +275,12 @@ class PersistenceGuard:
             return True, "Startup file already removed"
         if self.quarantine is not None:
             result = _StartupResult(str(path), entry.get("name", "Startup entry"))
-            if self.quarantine.quarantine_file(str(path), result):
+            quarantined = self.quarantine.quarantine_file(str(path), result)
+            if quarantined and quarantined.get("original_removed"):
                 return True, f"Quarantined startup file {path.name}"
+            if quarantined:
+                LOGGER.warning("Startup file was copied to quarantine but could not be removed: %s",
+                               path)
         try:
             path.unlink()
             return True, f"Removed startup file {path.name}"
@@ -456,7 +470,7 @@ class HostsShield:
         if not self._baseline_path.exists():
             return False, "No trusted hosts baseline is available"
         try:
-            shutil.copy2(self._baseline_path, self._hosts_path)
+            shutil.copyfile(self._baseline_path, self._hosts_path)
             self._last_hash = self._current_hash()
             return True, "Hosts file restored from baseline"
         except PermissionError:

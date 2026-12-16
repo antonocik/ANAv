@@ -32,25 +32,48 @@ jobs:
         shell: pwsh
         run: |
           pyinstaller --noconfirm --clean --onefile --windowed --name AnAV `
+            --icon "assets\anav.ico" `
+            --version-file "installer\version_info.txt" `
             --collect-all customtkinter `
-            --collect-all yara `
             --collect-all pystray `
             --collect-all PIL `
             --collect-all watchdog `
-            --collect-all pefile `
+            --hidden-import yara `
+            --hidden-import pefile `
             --add-data "data;data" `
+            --add-data "assets;assets" `
             main.py
 
-      - name: Upload build artifact
+      - name: Install Inno Setup
+        shell: pwsh
+        run: |
+          choco install innosetup --no-progress -y
+          $iscc = Join-Path ${env:ProgramFiles(x86)} "Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) {
+            $iscc = Join-Path $env:ProgramFiles "Inno Setup 6\ISCC.exe"
+          }
+          if (-not (Test-Path $iscc)) { throw "ISCC.exe was not installed" }
+          "ISCC=$iscc" | Out-File -FilePath $env:GITHUB_ENV -Append
+
+      - name: Build Windows installer
+        shell: pwsh
+        run: |
+          & "$env:ISCC" "installer\AnAV.iss"
+
+      - name: Upload build artifacts
         uses: actions/upload-artifact@v4
         with:
           name: AnAV-windows
-          path: dist/AnAV.exe
+          path: |
+            dist/AnAV.exe
+            dist-installer/AnAV-Setup-*.exe
           if-no-files-found: error
 
-      - name: Attach EXE to tagged release
+      - name: Attach EXE and installer to tagged release
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          files: dist/AnAV.exe
+          files: |
+            dist/AnAV.exe
+            dist-installer/AnAV-Setup-*.exe
           generate_release_notes: true

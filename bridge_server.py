@@ -21,6 +21,7 @@ from typing import Any, Dict, Iterable, List, Optional, Tuple
 from urllib.parse import parse_qs, urlparse
 
 import config
+from core.clamav import ClamAVManager
 from core.network_monitor import NetworkMonitor
 from core.persistence_guard import HostsShield, PersistenceGuard
 from core.privacy_guard import PrivacyGuard
@@ -118,6 +119,7 @@ class BridgeService:
 
         (self.db, self.updater, self.cloud, self.detector,
          self.quarantine, self.scanner) = build_engines()
+        self.clamav = ClamAVManager(self.db, self.cfg, detector=self.detector)
         try:
             self.db.purge_old_logs(int(self.cfg.get("logging.keep_days", 60)))
         except Exception:
@@ -141,7 +143,8 @@ class BridgeService:
         self.network = NetworkMonitor(self.db, self.cfg,
                                       on_event=self._on_component_event)
         self.scheduler = ScanScheduler(self.db, self.cfg, self.scanner, self.updater,
-                                       on_event=self._on_component_event)
+                                       on_event=self._on_component_event,
+                                       clamav=self.clamav)
         self.tools = SimpleNamespace(shredder=FileShredder(self.cfg),
                                      cleaner=SystemCleaner(self.cfg))
         self.components = {
@@ -190,7 +193,7 @@ class BridgeService:
             except Exception:
                 LOGGER.exception("Failed to stop %s", type(component).__name__)
         try:
-            self.db.close()
+            self.db.close_all()
         except Exception:
             LOGGER.debug("Database close failed", exc_info=True)
 
@@ -291,6 +294,33 @@ class BridgeService:
             level = "warning"
         self._push_event(event_type, level, message, **extra)
 
+    def start_clamav_update(self, force_download: bool = False) -> Tuple[bool, str]:
+        if self.clamav.status().get("update_running"):
+            return False, "A ClamAV update is already running"
+        def runner() -> None:
+            result = self.clamav.update(force_download=force_download)
+            self._push_event(
+                "clamav_update_finished",
+                "success" if result.get("ok") else "error",
+                str(result.get("message", "ClamAV update finished")))
+        threading.Thread(target=runner, name="ClamAVUpdate", daemon=True).start()
+        return True, "ClamAV database update started"
+
+    def start_clamav_import(self, path: str) -> Tuple[bool, str]:
+        if not path:
+            return False, "No ClamAV database path supplied"
+        candidate = Path(path).expanduser()
+        if not candidate.is_file():
+            return False, f"ClamAV database not found: {path}"
+        def runner() -> None:
+            result = self.clamav.import_file(candidate)
+            self._push_event(
+                "clamav_update_finished",
+                "success" if result.get("ok") else "error",
+                str(result.get("message", "ClamAV import finished")))
+        threading.Thread(target=runner, name="ClamAVImport", daemon=True).start()
+        return True, f"Import started for {candidate.name}"
+
     def events_since(self, since: int) -> List[Dict[str, Any]]:
         with self._lock:
             return [event for event in self._events if event["id"] > since]
@@ -305,6 +335,7 @@ class BridgeService:
         persistence = self.persistence.status()
         privacy = self.privacy.status()
         usb_last = self.usb_guard.last_scan or {}
+        clamav_status = self.clamav.status()
         with self._lock:
             event_last = self._next_event_id - 1
         return {
@@ -313,6 +344,11 @@ class BridgeService:
             "platform": "Windows" if config.IS_WINDOWS else os.name,
             "admin": config.is_admin(),
             "signatures": self.db.signature_count(),
+            "clamav_hashes": self.db.signature_count("clamav"),
+            "clamav_installed": bool(clamav_status.get("available")),
+            "clamav_engine": clamav_status.get("engine_version", ""),
+            "clamav_last_update": clamav_status.get("last_update", ""),
+            "clamav_update_running": clamav_status.get("update_running", False),
             "quarantine": self.db.quarantine_count(),
             "threats": stats.get("total", 0),
             "malicious": stats.get("malicious", 0),
@@ -329,11 +365,7 @@ class BridgeService:
             "scan_path": progress.get("current_path", ""),
             "scan_elapsed": progress.get("elapsed_text", ""),
             "scan_eta": progress.get("eta_text", ""),
-            "last_scan_type": last_scan.get("scan_type", ""),
-            "last_scan_status": last_scan.get("status", ""),
-            "last_scan_files": last_scan.get("files_scanned", 0),
-            "last_scan_threats": last_scan.get("threats", 0),
-            "last_scan_time": last_scan.get("started_at", ""),
+            **last_scan_fields(last_scan),
             "shield_realtime": bool(getattr(self.components["realtime"], "is_running", False)),
             "shield_usb_guard": bool(getattr(self.components["usb_guard"], "is_running", False)),
             "shield_ransomware": bool(getattr(self.components["ransomware_shield"], "is_running", False)),
@@ -379,6 +411,8 @@ class BridgeService:
             "auto_quarantine": self.cfg.get("scan.auto_quarantine", True),
             "signature_url": self.cfg.get("scheduler.signature_update_url", ""),
             "yara_url": self.cfg.get("scheduler.yara_update_url", ""),
+            "clamav_url": self.cfg.get("clamav.download_url", ""),
+            "clamav_auto": self.cfg.get("clamav.auto_update", False),
             "update_enabled": self.cfg.get("scheduler.signature_update_enabled", False),
             "update_hours": self.cfg.get("scheduler.signature_update_hours", 24),
             "close_to_tray": self.cfg.get("ui.close_to_tray", True),
@@ -406,6 +440,11 @@ class BridgeService:
             cfg.set("scheduler.signature_update_url", params["signature_url"].strip())
         if "yara_url" in params:
             cfg.set("scheduler.yara_update_url", params["yara_url"].strip())
+        if "clamav_url" in params:
+            cfg.set("clamav.download_url", params["clamav_url"].strip()
+                    or "https://database.clamav.net")
+        if "clamav_auto" in params:
+            cfg.set("clamav.auto_update", as_bool(params["clamav_auto"]))
         if "update_enabled" in params:
             cfg.set("scheduler.signature_update_enabled",
                     as_bool(params["update_enabled"]))
@@ -425,7 +464,7 @@ class BridgeService:
         self.detector.reload_config()
         if self.realtime.is_running:
             self.realtime.stop()
-            self.realtime.start()
+            self.cfg.set("shields.realtime", self.realtime.start())
         return True, "Settings saved"
 
     def start_scan(self, scan_type: str,
@@ -462,15 +501,7 @@ class BridgeService:
         return True, f"{label} disabled"
 
     def simulate_tamper(self) -> Tuple[bool, str]:
-        canaries = self.ransomware.canaries
-        if not canaries:
-            return False, "No canary file is deployed"
-        target = Path(canaries[0])
-        try:
-            target.write_bytes(os.urandom(512))
-            return True, f"Tampered {target.name}; the shield should raise an alert"
-        except OSError as exc:
-            return False, str(exc)
+        return self.ransomware.simulate_tamper()
 
     def usb_scan(self, mount: str) -> Tuple[bool, str]:
         if not mount:
@@ -506,8 +537,16 @@ class BridgeService:
             return False, "Invalid scan type"
         if frequency not in ("daily", "weekly", "monthly"):
             return False, "Invalid frequency"
+        if not 0 <= weekday <= 6:
+            return False, "Weekday must be between 0 (Monday) and 6 (Sunday)"
+        raw_paths = params.get("paths", "")
+        paths = [item.strip() for item in
+                 raw_paths.replace("\n", "|").split("|") if item.strip()] or None
+        if scan_type == "custom" and not paths:
+            return False, "Custom schedules require at least one path"
         self.db.add_schedule(name=name, scan_type=scan_type, frequency=frequency,
-                             run_time=run_time, weekday=weekday, enabled=True)
+                             run_time=run_time, weekday=weekday, paths=paths,
+                             enabled=True)
         return True, f"Schedule '{name}' added"
 
     def add_whitelist(self, path: str) -> Tuple[bool, str]:
@@ -540,6 +579,19 @@ def pretty_time(value: Any) -> str:
     if "T" in text:
         text = text.replace("T", " ").replace("Z", "")
     return text[:19]
+
+
+def last_scan_fields(last_scan: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    """Map the SQLite scan-history row to the flat bridge status keys."""
+    last_scan = last_scan or {}
+    return {
+        "last_scan_type": last_scan.get("scan_type", ""),
+        "last_scan_status": last_scan.get("status", ""),
+        "last_scan_files": last_scan.get("files", last_scan.get("files_scanned", 0)),
+        "last_scan_threats": last_scan.get("threats", 0),
+        "last_scan_time": last_scan.get("ts", last_scan.get("started_at", "")),
+    }
+
 
 
 def detection_rows(service: BridgeService, limit: int = 200) -> List[Dict[str, Any]]:
@@ -726,6 +778,8 @@ class BridgeHandler(BaseHTTPRequestHandler):
             elif path == "/api/whitelist.txt":
                 self._send(tsv(["id", "hash", "path", "reason"],
                                whitelist_rows(service)))
+            elif path == "/api/clamav.txt":
+                self._send(flatten(service.clamav.status()))
             elif path == "/api/tools/junk.txt":
                 rows = [{"label": item.get("label", ""),
                          "path": item.get("path", ""),
@@ -778,10 +832,12 @@ class BridgeHandler(BaseHTTPRequestHandler):
         elif path == "/api/shields/reload_realtime":
             if service.realtime.is_running:
                 service.realtime.stop()
-                service.realtime.start()
+            if service.realtime.start():
+                service.cfg.set("shields.realtime", True)
                 self._ok(True, "Real-time protection reloaded")
             else:
-                self._ok(False, "Real-time protection is not running")
+                service.cfg.set("shields.realtime", False)
+                self._ok(False, "Real-time protection could not be started")
         elif path == "/api/shields/redeploy_canaries":
             deployed = service.ransomware.deploy_canaries()
             self._ok(bool(deployed), f"Deployed {len(deployed)} canary files")
@@ -828,6 +884,14 @@ class BridgeHandler(BaseHTTPRequestHandler):
         elif path == "/api/update/yara":
             result = service.updater.update_yara(params.get("source") or None)
             self._ok(bool(result.get("ok")), str(result.get("message", "")))
+        elif path == "/api/update/clamav":
+            self._ok(*service.start_clamav_update(
+                as_bool(params.get("force", 0))))
+        elif path == "/api/clamav/import":
+            self._ok(*service.start_clamav_import(params.get("path", "")))
+        elif path == "/api/clamav/purge":
+            removed = service.clamav.purge_imported()
+            self._ok(True, f"Removed {removed} ClamAV hashes")
         elif path == "/api/virustotal/test":
             result = service.cloud.test_connection()
             self._ok(bool(result.get("ok")), str(result.get("message", "")))

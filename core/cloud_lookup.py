@@ -2,12 +2,13 @@
 
 The client only needs a hash for reputation lookups, so unknown files are never
 uploaded unless the user explicitly enables ``cloud.vt_upload_unknown`` *and*
-the file has already been classified as malicious locally.
+the file has already been classified as suspicious locally.
 """
 
 from __future__ import annotations
 
 import collections
+import hashlib
 import logging
 import threading
 import time
@@ -77,7 +78,8 @@ class CloudLookup:
     # ------------------------------------------------------------------
     # Lookups
     # ------------------------------------------------------------------
-    def lookup_hash(self, sha256: str, force: bool = False) -> Optional[Dict[str, Any]]:
+    def lookup_hash(self, sha256: str, force: bool = False,
+                    allow_disabled: bool = False) -> Optional[Dict[str, Any]]:
         sha256 = (sha256 or "").strip().lower()
         if len(sha256) != 64:
             return None
@@ -95,7 +97,7 @@ class CloudLookup:
                     "checked_at": cached.get("checked_at"),
                 }
                 return report
-        if not self.enabled:
+        if not allow_disabled and not self.enabled:
             return None
         if not self.api_key:
             self.last_error = "VirusTotal API key is not configured"
@@ -167,8 +169,12 @@ class CloudLookup:
                                 permalink, raw={"stats": stats})
         return report
 
-    def upload_file(self, path: str) -> Optional[Dict[str, Any]]:
-        """Upload a suspicious file for analysis (explicit opt-in only)."""
+    def upload_file(self, path: str, expected_sha256: str = "") -> Optional[Dict[str, Any]]:
+        """Upload a suspicious file for analysis (explicit opt-in only).
+
+        ``expected_sha256`` guards against the file being swapped between the
+        local verdict and the upload, so only the analysed bytes leave the host.
+        """
         if not self.enabled:
             return None
         file_path = Path(path)
@@ -184,6 +190,14 @@ class CloudLookup:
         self._throttle()
         try:
             with file_path.open("rb") as handle:
+                if expected_sha256:
+                    hasher = hashlib.sha256()
+                    for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+                        hasher.update(chunk)
+                    if hasher.hexdigest() != expected_sha256.strip().lower():
+                        self.last_error = "File changed before upload; upload cancelled"
+                        return None
+                    handle.seek(0)
                 with self._http_lock:
                     response = self._session.post(
                         f"{API_BASE}/files",
@@ -241,7 +255,7 @@ class CloudLookup:
             return {"ok": False, "message": "No API key configured"}
         report = self.lookup_hash(
             "275a021bbfb6489e54d471899f7db9d1663fc695ec2fe2a2c4538aabf651fd0f",
-            force=True,
+            force=True, allow_disabled=True,
         )
         if report is None:
             return {"ok": False, "message": self.last_error or "Lookup failed"}
