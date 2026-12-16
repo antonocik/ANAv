@@ -1,0 +1,20 @@
+__pycache__/
+*.py[cod]
+*.db
+*.db-wal
+*.db-shm
+*.log
+.pytest_cache/
+.venv/
+venv/
+dist/
+build/
+*.spec
+.agent_tmp/
+
+# VB6 build artifacts
+vb6_frontend/*.exe
+vb6_frontend/*.obj
+vb6_frontend/*.pdb
+vb6_frontend/*.frx
+vb6_frontend/*.log

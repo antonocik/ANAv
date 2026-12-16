@@ -1,0 +1,21 @@
+# An AV - IP blacklist
+# ---------------------------------
+# One entry per line. Supports plain IPv4/IPv6 addresses and CIDR ranges.
+# Lines starting with '#' and inline comments after '#' are ignored.
+#
+# The entries below are RFC 5737 / RFC 3849 documentation ranges used for
+# safe testing of the Network Monitor. Replace them with real threat-intel
+# feeds (e.g. abuse.ch Feodo Tracker, Spamhaus DROP) in production.
+
+# --- Documentation / test ranges (safe to keep) ---
+192.0.2.66          # TEST-NET-1 example C2
+192.0.2.0/28        # TEST-NET-1 small range
+198.51.100.23       # TEST-NET-2 example C2
+198.51.100.0/28     # TEST-NET-2 small range
+203.0.113.50        # TEST-NET-3 example C2
+203.0.113.0/28      # TEST-NET-3 small range
+2001:db8::/32       # Documentation IPv6 range
+
+# --- Local abuse examples (uncomment when testing on a lab network) ---
+# 10.13.37.66       # lab "malicious" host
+# 172.16.66.0/24    # lab range
