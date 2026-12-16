@@ -12,7 +12,7 @@ Private Declare Function WritePrivateProfileStringA Lib "kernel32" _
 ' An AV - VB6 front-end constants and shared helpers
 
 Public Const APP_NAME As String = "An AV"
-Public Const APP_VERSION As String = "1.0.0"
+Public Const APP_VERSION As String = "1.0.1"
 
 ' Colors are VB6 BGR longs
 Public Const COL_BG As Long = &H140E0A&

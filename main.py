@@ -302,7 +302,7 @@ def main(argv: Optional[List[str]] = None) -> int:
             import ctypes
 
             ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(  # type: ignore
-                "OpenHands.AnAV.1")
+                "AnAV.Security.1")
         except Exception:
             pass
 
