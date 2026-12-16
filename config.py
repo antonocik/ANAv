@@ -19,8 +19,8 @@ from pathlib import Path
 from typing import Any, Dict, Optional
 
 APP_NAME = "An AV"
-APP_VERSION = "1.0.0"
-APP_PUBLISHER = "OpenHands Security"
+APP_VERSION = "1.0.1"
+APP_PUBLISHER = "An AV Security"
 
 IS_WINDOWS = sys.platform.startswith("win")
 IS_LINUX = sys.platform.startswith("linux")
