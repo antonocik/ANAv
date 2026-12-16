@@ -26,3 +26,12 @@ build-win/
 # Local release packaging
 dist-installer/
 release-*/
+
+# Android build output and signing material
+android/.gradle/
+android/app/build/
+android/local.properties
+android/*.jks
+android/*.keystore
+android/keystore.properties
+dist-android/

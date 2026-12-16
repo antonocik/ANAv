@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="ink">#06100E</color>
+    <color name="ink_deep">#050D0B</color>
+    <color name="emerald">#5FFFC4</color>
+    <color name="acid">#D8FF6B</color>
+    <color name="muted">#8FA99D</color>
+</resources>

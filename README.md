@@ -13,6 +13,20 @@ VirusTotal API v3.
 
 ---
 
+## An AV untuk Android (native APK)
+
+Versi Android adalah antivirus native, bukan WebView. Mesin hash SHA-256, heuristik file, analisis APK/DEX, signature
+JSON/ClamAV, karantina AES-GCM, real-time guard, scan media/USB, scan terjadwal,
+VirusTotal hash lookup, shredder, dan cleaner berjalan di dalam APK.
+
+- Kode dan panduan build: [`android/README.md`](android/README.md)
+- APK rilis: aset `AnAV-1.1.0-android.apk` pada halaman Releases
+- Pengujian aman: gunakan file EICAR, bukan malware nyata
+- Batasan: Android tidak memberi akses registry, hosts, webcam, atau kill proses
+  aplikasi lain; fitur yang tidak mungkin tidak ditampilkan sebagai tombol palsu
+
+---
+
 ## 1. Fitur
 
 | Modul | Kemampuan |
