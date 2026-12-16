@@ -1,0 +1,788 @@
+"""Main application window, navigation, tray integration and alert routing."""
+
+from __future__ import annotations
+
+import logging
+import os
+import queue
+import subprocess
+import sys
+import threading
+import tkinter as tk
+from pathlib import Path
+from tkinter import messagebox
+from types import SimpleNamespace
+from typing import Any, Callable, Dict, List, Optional
+
+import customtkinter as ctk
+
+import config
+from core.cloud_lookup import CloudLookup
+from core.detector import Detector
+from core.network_monitor import NetworkMonitor
+from core.persistence_guard import HostsShield, PersistenceGuard
+from core.privacy_guard import PrivacyGuard
+from core.quarantine import QuarantineManager
+from core.ransomware_shield import RansomwareShield
+from core.realtime import RealtimeMonitor
+from core.scanner import ScanEngine
+from core.scheduler import ScanScheduler
+from core.tools import FileShredder, SystemCleaner
+from core.updater import SignatureUpdater
+from core.usb_guard import USBGuard
+from database.db_manager import DatabaseManager
+from ui.components import (
+    ACCENT, ACCENT_HOVER, AMBER, BG, BORDER, GREEN, MUTED, RED, SIDEBAR,
+    SURFACE_ALT, TEXT,
+    configure_styles, font,
+)
+from ui.views import (
+    DashboardView, LogsView, NetworkView, QuarantineView, ScanView, SettingsView,
+    ShieldsView, ToolsView,
+)
+
+LOGGER = logging.getLogger(__name__)
+
+SHIELD_DEFINITIONS = {
+    "realtime": ("shields.realtime", "Real-time protection"),
+    "usb_guard": ("shields.usb_guard", "USB guard"),
+    "ransomware_shield": ("shields.ransomware_shield", "Ransomware shield"),
+    "persistence_guard": ("shields.persistence_guard", "Persistence guard"),
+    "hosts_shield": ("shields.hosts_shield", "Hosts shield"),
+    "privacy_guard": ("shields.privacy_guard", "Privacy guard"),
+    "network_monitor": ("shields.network_monitor", "Network monitor"),
+}
+
+NAV_ITEMS = [
+    ("dashboard", "Dashboard", "\u25A3"),
+    ("scan", "Scan", "\u2315"),
+    ("quarantine", "Quarantine", "\u26BF"),
+    ("shields", "Shields", "\u26E8"),
+    ("network", "Network", "\u21C4"),
+    ("tools", "Tools", "\u2692"),
+    ("logs", "Logs", "\u2263"),
+    ("settings", "Settings", "\u2699"),
+]
+
+
+class AntivirusApp(ctk.CTk):
+    def __init__(self, start_minimized: bool = False):
+        super().__init__()
+        self.cfg = config.CONFIG
+        self.config = self.cfg
+        self.tray = None
+        self._closing = False
+        self._event_queue: "queue.Queue[Dict[str, Any]]" = queue.Queue()
+        self._ui_queue: "queue.Queue[tuple]" = queue.Queue()
+        self._toasts: List[tk.Toplevel] = []
+        self._open_dialogs: set = set()
+
+        configure_styles(self)
+        self._init_engines()
+        self._build_ui()
+        self._wire_callbacks()
+        self._start_shields()
+        if self.cfg.get("scheduler.enabled", True):
+            self.scheduler.start()
+
+        self.protocol("WM_DELETE_WINDOW", self.on_close)
+        self.after(120, self._poll_queues)
+        self.after(max(250, int(self.cfg.get("ui.refresh_interval_ms", 2000))), self._tick)
+        if start_minimized or self.cfg.get("ui.start_minimized", False):
+            self.withdraw()
+        self.show_view("dashboard")
+
+    # ------------------------------------------------------------------
+    # Engine wiring
+    # ------------------------------------------------------------------
+    def _init_engines(self) -> None:
+        self.db = DatabaseManager()
+        try:
+            self.db.purge_old_logs(int(self.cfg.get("logging.keep_days", 60)))
+        except Exception:
+            LOGGER.debug("Log purge failed", exc_info=True)
+        self.updater = SignatureUpdater(self.db, self.cfg)
+        imported = self.updater.import_bundled()
+        if imported:
+            LOGGER.info("Seeded %s bundled signatures", imported)
+        self.detector = Detector(self.db, self.cfg)
+        self.cloud = CloudLookup(self.db, self.cfg)
+        self.detector.cloud = self.cloud
+        self.quarantine = QuarantineManager(self.db, self.cfg)
+        self.scanner = ScanEngine(self.db, self.detector, self.cfg, self.quarantine)
+        self.realtime = RealtimeMonitor(self.db, self.detector, self.cfg,
+                                        self.quarantine, on_event=self._on_component_event)
+        self.usb_guard = USBGuard(self.db, self.detector, self.cfg,
+                                  self.quarantine, on_event=self._on_component_event)
+        self.ransomware = RansomwareShield(self.db, self.cfg,
+                                           on_event=self._on_component_event)
+        self.persistence = PersistenceGuard(self.db, self.cfg,
+                                            on_event=self._on_component_event,
+                                            quarantine=self.quarantine)
+        self.hosts_shield = HostsShield(self.db, self.cfg,
+                                        on_event=self._on_component_event)
+        self.privacy = PrivacyGuard(self.db, self.cfg,
+                                    on_event=self._on_component_event)
+        self.network = NetworkMonitor(self.db, self.cfg,
+                                      on_event=self._on_component_event)
+        self.scheduler = ScanScheduler(self.db, self.cfg, self.scanner, self.updater,
+                                       on_event=self._on_component_event)
+        self.tools = SimpleNamespace(shredder=FileShredder(self.cfg),
+                                     cleaner=SystemCleaner(self.cfg))
+        self.components = {
+            "realtime": self.realtime,
+            "usb_guard": self.usb_guard,
+            "ransomware_shield": self.ransomware,
+            "persistence_guard": self.persistence,
+            "hosts_shield": self.hosts_shield,
+            "privacy_guard": self.privacy,
+            "network_monitor": self.network,
+        }
+
+    def _start_shields(self) -> None:
+        for name, (cfg_key, label) in SHIELD_DEFINITIONS.items():
+            if not self.cfg.get(cfg_key, False):
+                continue
+            component = self.components[name]
+            try:
+                started = component.start()
+            except Exception:
+                LOGGER.exception("Failed to start %s", label)
+                started = False
+            if not started:
+                LOGGER.warning("%s could not start; disabling in configuration", label)
+                self.cfg.set(cfg_key, False)
+
+    # ------------------------------------------------------------------
+    # UI construction
+    # ------------------------------------------------------------------
+    def _build_ui(self) -> None:
+        self.title(f"{config.APP_NAME} {config.APP_VERSION}")
+        self.geometry("1300x840")
+        self.minsize(1080, 700)
+        self.configure(fg_color=BG)
+        self._center_window()
+        self.grid_columnconfigure(1, weight=1)
+        self.grid_rowconfigure(0, weight=1)
+
+        sidebar = ctk.CTkFrame(self, width=232, fg_color=SIDEBAR, corner_radius=0)
+        sidebar.grid(row=0, column=0, sticky="ns")
+        sidebar.grid_propagate(False)
+        sidebar.grid_rowconfigure(9, weight=1)
+
+        logo = ctk.CTkFrame(sidebar, fg_color="transparent")
+        logo.grid(row=0, column=0, sticky="ew", padx=18, pady=(22, 18))
+        logo.grid_columnconfigure(1, weight=1)
+        ctk.CTkLabel(logo, text="\u26E8", font=font(30, "bold"),
+                     text_color=ACCENT).grid(row=0, column=0, rowspan=2, padx=(0, 8))
+        ctk.CTkLabel(logo, text="ANTIVIRUS", font=font(15, "bold"),
+                     text_color=TEXT, anchor="w").grid(row=0, column=1, sticky="w")
+        ctk.CTkLabel(logo, text="ULTIMATE", font=font(9, "bold"),
+                     text_color=MUTED, anchor="w").grid(row=1, column=1, sticky="w")
+
+        self.nav_buttons: Dict[str, ctk.CTkButton] = {}
+        for index, (key, label, glyph) in enumerate(NAV_ITEMS, start=1):
+            button = ctk.CTkButton(
+                sidebar, text=f"  {glyph}   {label}", anchor="w", height=38,
+                corner_radius=8, fg_color="transparent", hover_color=SURFACE_ALT,
+                text_color=MUTED, font=font(12),
+                command=lambda name=key: self.show_view(name))
+            button.grid(row=index, column=0, sticky="ew", padx=12, pady=2)
+            self.nav_buttons[key] = button
+
+        footer = ctk.CTkFrame(sidebar, fg_color="transparent")
+        footer.grid(row=10, column=0, sticky="ew", padx=16, pady=(10, 18))
+        footer.grid_columnconfigure(0, weight=1)
+        self.sidebar_status = ctk.CTkLabel(footer, text="\u25CF  Starting...",
+                                           font=font(10, "bold"), text_color=AMBER,
+                                           anchor="w")
+        self.sidebar_status.grid(row=0, column=0, sticky="w")
+        ctk.CTkLabel(footer, text=f"Version {config.APP_VERSION}", font=font(9),
+                     text_color=MUTED, anchor="w").grid(row=1, column=0, sticky="w")
+        self.sidebar_admin = ctk.CTkLabel(
+            footer, text="Administrator" if config.is_admin() else "Standard user",
+            font=font(9), text_color=GREEN if config.is_admin() else AMBER, anchor="w")
+        self.sidebar_admin.grid(row=2, column=0, sticky="w")
+        ctk.CTkButton(footer, text="Quick scan", height=34, corner_radius=8,
+                      fg_color=ACCENT, hover_color=ACCENT_HOVER,
+                      font=font(11, "bold"),
+                      command=lambda: self.start_scan("quick")).grid(
+            row=3, column=0, sticky="ew", pady=(10, 0))
+
+        self.page_container = ctk.CTkFrame(self, fg_color=BG, corner_radius=0)
+        self.page_container.grid(row=0, column=1, sticky="nsew", padx=22, pady=18)
+        self.page_container.grid_rowconfigure(0, weight=1)
+        self.page_container.grid_columnconfigure(0, weight=1)
+
+        self.views: Dict[str, Any] = {
+            "dashboard": DashboardView(self.page_container, self),
+            "scan": ScanView(self.page_container, self),
+            "quarantine": QuarantineView(self.page_container, self),
+            "shields": ShieldsView(self.page_container, self),
+            "network": NetworkView(self.page_container, self),
+            "tools": ToolsView(self.page_container, self),
+            "logs": LogsView(self.page_container, self),
+            "settings": SettingsView(self.page_container, self),
+        }
+        for view in self.views.values():
+            view.grid(row=0, column=0, sticky="nsew")
+        self.current_view = "dashboard"
+
+    def _center_window(self) -> None:
+        try:
+            width, height = 1300, 840
+            screen_w = self.winfo_screenwidth()
+            screen_h = self.winfo_screenheight()
+            x = max(0, (screen_w - width) // 2)
+            y = max(0, (screen_h - height) // 2 - 20)
+            self.geometry(f"{width}x{height}+{x}+{y}")
+        except tk.TclError:
+            pass
+
+    def show_view(self, name: str) -> None:
+        if name not in self.views:
+            return
+        self.current_view = name
+        self.views[name].tkraise()
+        for key, button in self.nav_buttons.items():
+            if key == name:
+                button.configure(fg_color=SURFACE_ALT, text_color=TEXT)
+            else:
+                button.configure(fg_color="transparent", text_color=MUTED)
+        try:
+            self.views[name].refresh()
+        except Exception:
+            LOGGER.exception("Failed to refresh view %s", name)
+
+    # ------------------------------------------------------------------
+    # Shield management
+    # ------------------------------------------------------------------
+    def shield_state(self, name: str) -> bool:
+        definition = SHIELD_DEFINITIONS.get(name)
+        return bool(self.cfg.get(definition[0], False)) if definition else False
+
+    def shield_states(self) -> Dict[str, bool]:
+        return {name: self.shield_state(name) for name in SHIELD_DEFINITIONS}
+
+    def set_shield(self, name: str, enabled: bool) -> bool:
+        definition = SHIELD_DEFINITIONS.get(name)
+        if not definition:
+            return False
+        cfg_key, label = definition
+        component = self.components[name]
+        if enabled:
+            try:
+                started = component.start()
+            except Exception as exc:
+                LOGGER.exception("Failed to start %s", label)
+                started = False
+                self.toast(label, f"Could not start: {exc}", "error")
+            if not started:
+                self.cfg.set(cfg_key, False)
+                self._sync_shields()
+                return False
+            self.cfg.set(cfg_key, True)
+            self.toast(label, f"{label} enabled.", "success")
+        else:
+            try:
+                component.stop()
+            except Exception:
+                LOGGER.exception("Failed to stop %s", label)
+            self.cfg.set(cfg_key, False)
+            self.toast(label, f"{label} disabled.", "warning")
+        self._sync_shields()
+        self._update_sidebar_status()
+        return True
+
+    def _sync_shields(self) -> None:
+        states = self.shield_states()
+        for view in self.views.values():
+            try:
+                view.sync_shields(states)
+            except Exception:
+                LOGGER.exception("Shield sync failed for %s", type(view).__name__)
+
+    def reload_realtime(self) -> None:
+        if self.realtime.is_running:
+            self.realtime.stop()
+            self.realtime.start()
+
+    def _update_sidebar_status(self) -> None:
+        states = self.shield_states()
+        active = sum(1 for value in states.values() if value)
+        total = len(states)
+        if active == total:
+            self.sidebar_status.configure(text="\u25CF  Fully protected", text_color=GREEN)
+        elif active:
+            self.sidebar_status.configure(text=f"\u25CF  {active}/{total} shields active",
+                                          text_color=AMBER)
+        else:
+            self.sidebar_status.configure(text="\u25CF  Protection disabled", text_color=RED)
+
+    # ------------------------------------------------------------------
+    # Callback wiring
+    # ------------------------------------------------------------------
+    def _wire_callbacks(self) -> None:
+        self.scanner.on_progress = lambda info: self._ui_queue.put(("progress", info))
+        self.scanner.on_detection = lambda payload: self._ui_queue.put(("detection", payload))
+        self.scanner.on_finished = lambda info: self._ui_queue.put(("finished", info))
+        self.scanner.on_log = lambda message: LOGGER.info("scanner: %s", message)
+
+    def set_tray(self, tray: Any) -> None:
+        self.tray = tray
+
+    def _on_component_event(self, payload: Dict[str, Any]) -> None:
+        try:
+            self._event_queue.put_nowait(payload)
+        except queue.Full:
+            LOGGER.warning("Event queue full, dropping %s", payload.get("type"))
+
+    # ------------------------------------------------------------------
+    # Main-thread pump
+    # ------------------------------------------------------------------
+    def _poll_queues(self) -> None:
+        if self._closing:
+            return
+        try:
+            while True:
+                kind, payload = self._ui_queue.get_nowait()
+                if kind == "progress":
+                    self.views["scan"].on_progress(payload)
+                elif kind == "detection":
+                    self._on_detection(payload)
+                elif kind == "finished":
+                    self.views["scan"].scan_finished(payload)
+                    if self.current_view == "dashboard":
+                        self.views["dashboard"].refresh()
+                elif kind == "callback":
+                    callback, result = payload
+                    if callback:
+                        callback(result)
+                elif kind == "callback_error":
+                    callback, exc = payload
+                    if callback:
+                        callback(exc)
+                    else:
+                        self.toast("Background task failed", str(exc), "error")
+                elif kind == "toast":
+                    self.toast(*payload)
+        except queue.Empty:
+            pass
+        try:
+            while True:
+                event = self._event_queue.get_nowait()
+                self._handle_event(event)
+        except queue.Empty:
+            pass
+        self.after(120, self._poll_queues)
+
+    def _tick(self) -> None:
+        if self._closing:
+            return
+        try:
+            if self.current_view in ("dashboard", "shields", "network"):
+                self.views[self.current_view].refresh()
+            self._update_sidebar_status()
+        except Exception:
+            LOGGER.exception("Periodic refresh failed")
+        self.after(max(250, int(self.cfg.get("ui.refresh_interval_ms", 2000))), self._tick)
+
+    # ------------------------------------------------------------------
+    # Event handling
+    # ------------------------------------------------------------------
+    def _handle_event(self, event: Dict[str, Any]) -> None:
+        event_type = str(event.get("type", ""))
+        if event_type == "file_threat":
+            self._on_detection(event)
+            where = "download" if event.get("download") else "file"
+            level = "error" if event.get("verdict") == "malicious" else "warning"
+            self.toast(f"Threat detected ({where})",
+                       f"{event.get('threat_name') or 'Suspicious file'} \u2014 "
+                       f"{event.get('path')}", level)
+        elif event_type == "usb_detected":
+            self._handle_usb(event)
+        elif event_type == "usb_scan_finished":
+            summary = event.get("summary", {})
+            self.toast("USB scan complete",
+                       f"{summary.get('files', 0)} files, {summary.get('threats', 0)} "
+                       f"threats blocked.", "warning" if summary.get("threats") else "success")
+            if self.current_view == "shields":
+                self.views["shields"].refresh()
+        elif event_type == "ransomware_detected":
+            self._handle_ransomware(event)
+        elif event_type == "startup_new":
+            self._ask_startup(event.get("entry") or {})
+        elif event_type == "hosts_modified":
+            alert = event.get("alert") or {}
+            findings = alert.get("findings") or []
+            message = event.get("message", "Hosts file modified")
+            if findings:
+                message += "\n\n" + "\n".join(findings[:5])
+            self.toast("Hosts file alert", message,
+                       "critical" if findings else "warning")
+        elif event_type == "privacy_access":
+            entry = event.get("entry") or {}
+            self.toast("Camera / microphone access",
+                       f"{entry.get('name')} is using the {entry.get('device')}.",
+                       "warning")
+        elif event_type == "network_blacklist":
+            self.toast("Blacklisted connection", event.get("message", ""), "critical")
+        elif event_type == "scheduled_scan_started":
+            self.toast("Scheduled scan", event.get("message", ""), "info")
+        elif event_type == "signature_update_finished":
+            result = event.get("result") or {}
+            self.toast("Signature update", result.get("message", ""),
+                       "success" if result.get("ok") else "error")
+        elif event_type == "error":
+            self.toast("Protection notice", event.get("message", ""), "warning")
+        elif event_type in ("realtime_started", "realtime_stopped", "usb_guard_started",
+                            "usb_guard_stopped", "ransomware_shield_started",
+                            "ransomware_shield_stopped", "persistence_started",
+                            "persistence_stopped", "hosts_started", "hosts_stopped",
+                            "privacy_started", "privacy_stopped", "network_started",
+                            "network_stopped", "scheduler_started", "scheduler_stopped"):
+            LOGGER.debug("Component event: %s", event_type)
+        else:
+            LOGGER.debug("Unhandled event: %s", event)
+
+    def _handle_usb(self, event: Dict[str, Any]) -> None:
+        mount = str(event.get("mount", ""))
+        if not mount:
+            return
+        if not self.cfg.get("usb.prompt_before_scan", True):
+            return
+        answer = messagebox.askyesno(
+            "Removable drive detected",
+            f"A new drive was detected at:\n{mount}\n\nScan it for malware now?")
+        if answer:
+            self.usb_guard.scan_device(mount)
+        else:
+            self.toast("USB guard", "Scan skipped. You can start it from the Shields page.",
+                       "warning")
+
+    def _handle_ransomware(self, event: Dict[str, Any]) -> None:
+        killed = event.get("killed") or []
+        culprits = event.get("culprits") or []
+        lines = [event.get("message", "Ransomware behaviour detected.")]
+        if culprits:
+            lines.append("\nSuspected processes:")
+            lines.extend(f"  \u2022 {item.get('name')} (pid {item.get('pid')})"
+                         for item in culprits[:5])
+        if killed:
+            lines.append("\nTerminated: " + ", ".join(
+                f"{item.get('name')} ({item.get('pid')})" for item in killed))
+        else:
+            lines.append("\nNo process could be terminated automatically. "
+                         "Disconnect the network and run a full scan immediately.")
+        self.toast("Ransomware activity blocked", "\n".join(lines), "critical")
+        messagebox.showerror("Ransomware activity detected", "\n".join(lines), parent=self)
+        if self.current_view in ("dashboard", "shields"):
+            self.views[self.current_view].refresh()
+
+    def _ask_startup(self, entry: Dict[str, Any]) -> None:
+        entry_id = str(entry.get("id", ""))
+        if not entry_id or entry_id in self._open_dialogs:
+            return
+        if not self.winfo_viewable():
+            self.toast("Startup entry pending",
+                       f"{entry.get('name')} awaits your Allow/Block decision in Shields.",
+                       "warning")
+            return
+        self._open_dialogs.add(entry_id)
+        dialog = ctk.CTkToplevel(self)
+        dialog.title("New startup entry")
+        dialog.geometry("600x330")
+        dialog.configure(fg_color=BG)
+        dialog.transient(self)
+        dialog.grab_set()
+        dialog.grid_columnconfigure(0, weight=1)
+
+        ctk.CTkLabel(dialog, text="Startup persistence detected",
+                     font=font(18, "bold"), text_color=TEXT).grid(
+            row=0, column=0, sticky="w", padx=24, pady=(22, 4))
+        ctk.CTkLabel(dialog,
+                     text="A program wants to start automatically with Windows. "
+                          "Allow it only if you recognise it.",
+                     font=font(11), text_color=MUTED, justify="left",
+                     wraplength=540).grid(row=1, column=0, sticky="w", padx=24)
+        details = ctk.CTkTextbox(dialog, height=110, fg_color=SURFACE_ALT,
+                                 border_color=BORDER, border_width=1, font=font(10),
+                                 text_color=TEXT)
+        details.grid(row=2, column=0, sticky="ew", padx=24, pady=(14, 0))
+        details.insert("1.0", f"Name: {entry.get('name')}\n"
+                              f"Location: {entry.get('location')}\n"
+                              f"Command: {entry.get('command')}")
+        details.configure(state="disabled")
+
+        buttons = ctk.CTkFrame(dialog, fg_color="transparent")
+        buttons.grid(row=3, column=0, sticky="e", padx=24, pady=18)
+
+        def decide(decision: str) -> None:
+            ok, message = self.persistence.apply_decision(entry_id, decision)
+            self._open_dialogs.discard(entry_id)
+            dialog.destroy()
+            self.toast("Startup guard", message, "success" if ok else "error")
+            if self.current_view == "shields":
+                self.views["shields"].refresh()
+
+        ctk.CTkButton(buttons, text="Block", width=110, height=34,
+                      fg_color="#3A1A1F", hover_color="#4C2027", text_color=RED,
+                      font=font(11, "bold"),
+                      command=lambda: decide("block")).grid(row=0, column=0, padx=(0, 8))
+        ctk.CTkButton(buttons, text="Allow", width=110, height=34,
+                      fg_color="#12321F", hover_color="#17452A", text_color=GREEN,
+                      font=font(11, "bold"),
+                      command=lambda: decide("allow")).grid(row=0, column=1)
+
+        def on_dialog_close() -> None:
+            self._open_dialogs.discard(entry_id)
+            dialog.destroy()
+
+        dialog.protocol("WM_DELETE_WINDOW", on_dialog_close)
+        dialog.after(120, dialog.lift)
+
+    def _on_detection(self, payload: Dict[str, Any]) -> None:
+        try:
+            self.views["scan"].add_detection(payload)
+        except Exception:
+            LOGGER.exception("Could not add detection to the scan view")
+        if self.current_view == "dashboard":
+            self.views["dashboard"].refresh()
+
+    # ------------------------------------------------------------------
+    # Notifications
+    # ------------------------------------------------------------------
+    def toast(self, title: str, message: str, level: str = "info") -> None:
+        if threading.current_thread() is not threading.main_thread():
+            self._ui_queue.put(("toast", (title, message, level)))
+            return
+        if not self.winfo_viewable():
+            if not self.cfg.get("ui.show_notifications", True):
+                return
+            if self.tray is not None:
+                try:
+                    self.tray.notify(message, title)
+                    return
+                except Exception:
+                    LOGGER.debug("Tray notification failed", exc_info=True)
+            return
+        colors = {"info": ACCENT, "success": GREEN, "warning": AMBER,
+                  "error": RED, "critical": RED}
+        color = colors.get(level, ACCENT)
+        toast = tk.Toplevel(self)
+        toast.overrideredirect(True)
+        toast.attributes("-topmost", True)
+        try:
+            toast.attributes("-alpha", 0.97)
+        except tk.TclError:
+            pass
+        frame = tk.Frame(toast, bg="#141B24", highlightbackground=color,
+                         highlightthickness=1)
+        frame.pack(fill="both", expand=True)
+        tk.Frame(frame, bg=color, width=4).pack(side="left", fill="y")
+        body = tk.Frame(frame, bg="#141B24")
+        body.pack(side="left", fill="both", expand=True, padx=12, pady=10)
+        tk.Label(body, text=title, bg="#141B24", fg="#E6EDF3",
+                 font=(font(11).cget("family"), 11, "bold"),
+                 anchor="w", justify="left").pack(fill="x")
+        tk.Label(body, text=message[:400], bg="#141B24", fg="#8A98A8",
+                 font=(font(10).cget("family"), 9), anchor="w", justify="left",
+                 wraplength=330).pack(fill="x", pady=(3, 0))
+        toast.update_idletasks()
+        width = 380
+        height = max(80, toast.winfo_reqheight())
+        index = len(self._toasts)
+        x = max(10, self.winfo_screenwidth() - width - 24)
+        y = max(10, self.winfo_screenheight() - height - 70 - index * (height + 10))
+        toast.geometry(f"{width}x{height}+{x}+{y}")
+        self._toasts.append(toast)
+        timeout = 15000 if level in ("critical", "error") else 7000
+
+        def dismiss() -> None:
+            if toast in self._toasts:
+                self._toasts.remove(toast)
+            try:
+                toast.destroy()
+            except tk.TclError:
+                pass
+            self._reflow_toasts()
+
+        toast.after(timeout, dismiss)
+        toast.bind("<Button-1>", lambda _event: dismiss())
+
+    def _reflow_toasts(self) -> None:
+        for index, toast in enumerate(self._toasts):
+            try:
+                height = toast.winfo_height() or 90
+                x = max(10, self.winfo_screenwidth() - 404)
+                y = max(10, self.winfo_screenheight() - height - 70 - index * (height + 10))
+                toast.geometry(f"+{x}+{y}")
+            except tk.TclError:
+                continue
+
+    # ------------------------------------------------------------------
+    # Actions used by the views
+    # ------------------------------------------------------------------
+    def start_scan(self, scan_type: str = "quick",
+                   paths: Optional[List[str]] = None) -> bool:
+        if self.scanner.is_running:
+            self.toast("Scan in progress", "Stop the current scan first.", "warning")
+            return False
+        started = self.scanner.start(scan_type=scan_type, paths=paths)
+        if started:
+            self.show_view("scan")
+            self.toast("Scan started", f"{scan_type.capitalize()} scan is running.",
+                       "info")
+        else:
+            self.toast("Scan", "No scannable paths were found.", "warning")
+        return started
+
+    def run_signature_update(self, source: Optional[str] = None) -> None:
+        self.toast("Signature update", "Checking the signature feed...", "info")
+        self.run_background(lambda: self.updater.update_signatures(source),
+                            on_success=self._update_finished)
+
+    def run_yara_update(self, source: Optional[str] = None) -> None:
+        self.toast("YARA update", "Checking the YARA rule feed...", "info")
+        self.run_background(lambda: self.updater.update_yara(source),
+                            on_success=self._yara_finished)
+
+    def import_signatures(self, path: str) -> None:
+        self.run_background(lambda: self.updater.update_signatures(path),
+                            on_success=self._update_finished)
+
+    def _update_finished(self, result: Dict[str, Any]) -> None:
+        self.toast("Signature update", result.get("message", ""),
+                   "success" if result.get("ok") else "error")
+        if self.current_view == "dashboard":
+            self.views["dashboard"].refresh()
+
+    def _yara_finished(self, result: Dict[str, Any]) -> None:
+        self.toast("YARA update", result.get("message", ""),
+                   "success" if result.get("ok") else "error")
+        if self.current_view == "dashboard":
+            self.views["dashboard"].refresh()
+
+    def test_virustotal(self, callback: Callable[[Dict[str, Any]], None]) -> None:
+        def on_error(exc: Exception) -> None:
+            callback({"ok": False, "message": str(exc)})
+
+        self.run_background(self.cloud.test_connection, on_success=callback,
+                            on_error=on_error)
+
+    def run_background(self, function: Callable[[], Any],
+                       on_success: Optional[Callable[[Any], None]] = None,
+                       on_error: Optional[Callable[[Exception], None]] = None) -> None:
+        def runner() -> None:
+            try:
+                result = function()
+            except Exception as exc:
+                LOGGER.exception("Background task failed")
+                self._ui_queue.put(("callback_error", (on_error, exc)))
+            else:
+                self._ui_queue.put(("callback", (on_success, result)))
+
+        threading.Thread(target=runner, name="BackgroundTask", daemon=True).start()
+
+    def add_whitelist_path(self, path: str) -> tuple[bool, str]:
+        try:
+            sha256, _md5, _size = Detector.hash_file(path)
+        except (OSError, PermissionError) as exc:
+            return False, f"Could not read file: {exc}"
+        resolved = str(Path(path).resolve())
+        if self.db.add_whitelist(file_hash=sha256, path=resolved, reason="user"):
+            return True, f"Whitelisted {Path(path).name}"
+        return False, "Could not save whitelist entry"
+
+    def open_path(self, path: Path) -> None:
+        try:
+            if config.IS_WINDOWS:
+                os.startfile(str(path))  # type: ignore[attr-defined]
+            elif config.IS_MACOS:
+                subprocess.Popen(["open", str(path)])
+            else:
+                subprocess.Popen(["xdg-open", str(path)])
+        except Exception as exc:
+            self.toast("Open folder", str(exc), "error")
+
+    def restart_as_admin(self) -> None:
+        if not config.IS_WINDOWS:
+            self.toast("Administrator",
+                       "Restart the application with sudo to gain full privileges.",
+                       "info")
+            return
+        try:
+            import ctypes
+
+            parameters = subprocess.list2cmdline([str(Path(config.BASE_DIR) / "main.py")])
+            result = ctypes.windll.shell32.ShellExecuteW(  # type: ignore[attr-defined]
+                None, "runas", sys.executable, parameters, str(config.BASE_DIR), 1)
+            if int(result) <= 32:
+                self.toast("Administrator", "Elevation was cancelled or failed.", "warning")
+                return
+            self.shutdown()
+        except Exception as exc:
+            self.toast("Administrator", f"Could not elevate: {exc}", "error")
+
+    def apply_ui_settings(self) -> None:
+        if self.cfg.get("ui.close_to_tray", True) and self.tray is None:
+            self.toast("System tray",
+                       "Tray icon is unavailable; closing the window will exit.",
+                       "warning")
+
+    # ------------------------------------------------------------------
+    # Shutdown
+    # ------------------------------------------------------------------
+    def on_close(self) -> None:
+        if self._closing:
+            return
+        if self.cfg.get("ui.close_to_tray", True) and self.tray is not None:
+            self.withdraw()
+            try:
+                self.tray.notify("An AV is still protecting this computer.",
+                                 "Running in the background")
+            except Exception:
+                LOGGER.debug("Tray notification failed", exc_info=True)
+            return
+        self.shutdown()
+
+    def show_from_tray(self) -> None:
+        try:
+            self.deiconify()
+            self.state("normal")
+            self.lift()
+            self.focus_force()
+            self.show_view(self.current_view)
+        except tk.TclError:
+            pass
+
+    def ui_call(self, function: Callable[[], None]) -> None:
+        """Schedule a callable on the Tk main thread from any thread."""
+        self._ui_queue.put(("callback", (lambda _result: function(), None)))
+
+    def shutdown(self) -> None:
+        if self._closing:
+            return
+        self._closing = True
+        LOGGER.info("Shutting down An AV")
+        for component in (self.scanner, self.scheduler, self.realtime, self.usb_guard,
+                          self.ransomware, self.persistence, self.hosts_shield,
+                          self.privacy, self.network):
+            try:
+                if hasattr(component, "stop"):
+                    component.stop()
+            except Exception:
+                LOGGER.exception("Failed to stop %s", type(component).__name__)
+        if self.tray is not None:
+            try:
+                self.tray.stop()
+            except Exception:
+                LOGGER.debug("Tray stop failed", exc_info=True)
+        try:
+            self.db.close()
+        except Exception:
+            pass
+        try:
+            self.destroy()
+        except tk.TclError:
+            pass

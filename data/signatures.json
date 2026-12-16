@@ -1,0 +1,32 @@
+{
+  "version": "2026.12.16",
+  "updated": "2026-12-16T00:00:00Z",
+  "description": "Seed signature database. The EICAR hash is the standard, harmless antivirus test string.",
+  "signatures": [
+    {
+      "hash": "275a021bbfb6489e54d471899f7db9d1663fc695ec2fe2a2c4538aabf651fd0f",
+      "name": "EICAR-Test-File",
+      "severity": "test"
+    },
+    {
+      "hash": "44d88612fea8a8f36de82e1278abb02f",
+      "name": "EICAR-Test-File",
+      "severity": "test"
+    },
+    {
+      "hash": "24d004a104d4d54034dbcffc2a4b19a11f39008a575aa614ea04703480b1022c",
+      "name": "Ransom.WannaCry",
+      "severity": "malicious"
+    },
+    {
+      "hash": "027cc450ef5f8c5f653329641ec1fed91f694e0d229928963b30f6b0d7d3a745",
+      "name": "Trojan.NotPetya",
+      "severity": "malicious"
+    },
+    {
+      "hash": "ed01ebfbc9eb5bbea545af4d01bf5f1071661840480439c6e5babe8e080e41aa",
+      "name": "Ransom.WannaCry",
+      "severity": "malicious"
+    }
+  ]
+}
