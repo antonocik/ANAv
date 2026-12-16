@@ -1,0 +1,50 @@
+plugins {
+    id "com.android.application"
+}
+
+def keystorePath = System.getenv("ANAV_KEYSTORE")
+def keystorePassword = System.getenv("ANAV_KEYSTORE_PASSWORD")
+def keyAliasName = System.getenv("ANAV_KEY_ALIAS")
+def keyPasswordValue = System.getenv("ANAV_KEY_PASSWORD")
+def hasReleaseSigning = keystorePath && keystorePassword && keyAliasName && keyPasswordValue
+
+android {
+    namespace "io.github.antonocik.anav"
+    compileSdk 35
+
+    defaultConfig {
+        applicationId "io.github.antonocik.anav"
+        minSdk 24
+        targetSdk 35
+        versionCode 3
+        versionName "1.0.3"
+    }
+
+    signingConfigs {
+        release {
+            if (hasReleaseSigning) {
+                storeFile file(keystorePath)
+                storePassword keystorePassword
+                keyAlias keyAliasName
+                keyPassword keyPasswordValue
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            shrinkResources false
+            signingConfig hasReleaseSigning ? signingConfigs.release : signingConfigs.debug
+        }
+        debug {
+            applicationIdSuffix ".debug"
+            versionNameSuffix "-debug"
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}

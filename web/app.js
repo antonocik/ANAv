@@ -4,6 +4,7 @@
   const $ = (selector, root = document) => root.querySelector(selector);
   const $$ = (selector, root = document) => Array.from(root.querySelectorAll(selector));
   const number = new Intl.NumberFormat("en-US");
+  const isAndroid = /AnAVAndroid/.test(navigator.userAgent);
 
   const toastStack = $("#toastStack");
   function toast(title, message, icon = "i-check") {
@@ -352,12 +353,14 @@
   }
 
   function renderAssets(assets) {
-    const preferred = assets
-      .filter((asset) => /setup.*\.exe$/i.test(asset.name) || /win64\.zip$/i.test(asset.name) || /sha256sums/i.test(asset.name))
-      .sort((a, b) => {
-        const rank = (name) => /setup.*\.exe$/i.test(name) ? 0 : /win64\.zip$/i.test(name) ? 1 : 2;
-        return rank(a.name) - rank(b.name);
-      });
+    const preferred = isAndroid
+      ? assets.filter((asset) => /\.apk$/i.test(asset.name) || /sha256sums/i.test(asset.name))
+      : assets
+        .filter((asset) => /setup.*\.exe$/i.test(asset.name) || /win64\.zip$/i.test(asset.name) || /sha256sums/i.test(asset.name))
+        .sort((a, b) => {
+          const rank = (name) => /setup.*\.exe$/i.test(name) ? 0 : /win64\.zip$/i.test(name) ? 1 : 2;
+          return rank(a.name) - rank(b.name);
+        });
     if (!preferred.length) return;
     assetList.innerHTML = "";
     preferred.forEach((asset) => {
@@ -367,7 +370,10 @@
       link.rel = "noreferrer";
       link.innerHTML = `<span>${asset.name}</span><span class="mono">${formatSize(asset.size)}</span><svg class="icon" aria-hidden="true"><use href="#i-arrow"></use></svg>`;
       assetList.appendChild(link);
-      if (/setup.*\.exe$/i.test(asset.name)) {
+      if (/\.apk$/i.test(asset.name)) {
+        downloadInstaller.href = asset.browser_download_url;
+        downloadTop.href = asset.browser_download_url;
+      } else if (/setup.*\.exe$/i.test(asset.name)) {
         downloadInstaller.href = asset.browser_download_url;
         downloadTop.href = asset.html_url || asset.browser_download_url;
       }
@@ -383,21 +389,39 @@
     })
     .then((release) => {
       releaseVersion.textContent = release.tag_name || "v1.0.3";
-      releaseState.textContent = release.prerelease ? "Pre-release" : "Latest stable";
+      releaseState.textContent = release.prerelease ? "Pre-release" : isAndroid ? "Android build" : "Latest stable";
       if (release.published_at) {
         releaseDate.textContent = new Date(release.published_at).toLocaleDateString("en-GB", {
           day: "2-digit", month: "short", year: "numeric",
         });
       }
-      downloadTop.href = release.html_url || downloadTop.href;
-      downloadInstaller.href = release.html_url || downloadInstaller.href;
+      if (!isAndroid) downloadTop.href = release.html_url || downloadTop.href;
+      if (!isAndroid) downloadInstaller.href = release.html_url || downloadInstaller.href;
       renderAssets(release.assets || []);
     })
     .catch(() => {
       /* Static release values remain the graceful fallback. */
     });
 
+  /* Android companion shell */
+  function applyPlatform() {
+    if (!isAndroid) return;
+    const deployEyebrow = $(".deploy-panel .eyebrow");
+    const deployTitle = $(".deploy-panel h2");
+    const deployCopy = $(".deploy-panel > p");
+    const deployLink = $("#downloadInstaller");
+    const topLink = $("#downloadTop");
+    if (deployEyebrow) deployEyebrow.textContent = "Deploy / Android";
+    if (deployTitle) deployTitle.innerHTML = "Put the perimeter<br>in your pocket.";
+    if (deployCopy) deployCopy.textContent = "A companion security console for Android. The dashboard ships inside the app; release data and updates come from GitHub.";
+    if (deployLink) $("span", deployLink).textContent = "Download APK";
+    if (topLink) $("span", topLink).textContent = "Get APK";
+    if (releaseState) releaseState.textContent = "Android build";
+    assetList.innerHTML = `<a href="https://github.com/antonocik/ANAv/releases/latest" target="_blank" rel="noreferrer"><span>AnAV-1.0.3-android.apk</span><span class="mono">APK</span><svg class="icon" aria-hidden="true"><use href="#i-arrow"></use></svg></a>`;
+  }
+
   /* Initial state */
+  applyPlatform();
   refreshShieldState();
   setScan(0);
   scanStatus.textContent = "Ready when you are.";
