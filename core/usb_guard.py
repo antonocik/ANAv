@@ -93,6 +93,9 @@ class USBGuard:
         thread, self._thread = self._thread, None
         if thread is not None:
             thread.join(timeout=3)
+        scan_thread, self._scan_thread = self._scan_thread, None
+        if scan_thread is not None and scan_thread is not threading.current_thread():
+            scan_thread.join(timeout=5)
         self._emit("usb_guard_stopped", message="USB auto-scan stopped")
 
     # ------------------------------------------------------------------
@@ -290,8 +293,10 @@ class USBGuard:
             except OSError:
                 return f"failed:{path}"
         entry = self.quarantine.quarantine_file(str(path), _SimpleResult(str(path), threat_name))
-        if entry:
+        if entry and entry.get("original_removed"):
             return f"quarantined:{path}"
+        if entry:
+            LOGGER.warning("USB file copied to quarantine but could not be removed: %s", path)
         try:
             path.unlink()
             return f"deleted:{path}"
@@ -304,7 +309,8 @@ class USBGuard:
             return ""
         entry = self.quarantine.quarantine_file(result.path, result)
         if entry:
-            return f"quarantined:{result.path}"
+            return ("quarantined:" + result.path if entry.get("original_removed")
+                    else "quarantine_partial:" + result.path)
         return f"detected:{result.path}"
 
     # ------------------------------------------------------------------

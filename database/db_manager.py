@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import sqlite3
 import threading
 import time
@@ -121,6 +122,7 @@ CREATE TABLE IF NOT EXISTS kv (
 
 CREATE INDEX IF NOT EXISTS idx_detections_ts ON detections(ts DESC);
 CREATE INDEX IF NOT EXISTS idx_detections_verdict ON detections(verdict);
+CREATE INDEX IF NOT EXISTS idx_signatures_source ON signatures(source);
 CREATE INDEX IF NOT EXISTS idx_quarantine_created ON quarantine(created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_scan_history_ts ON scan_history(ts DESC);
 """
@@ -158,6 +160,8 @@ class DatabaseManager:
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         self._local = threading.local()
         self._write_lock = threading.RLock()
+        self._connections: set = set()
+        self._connections_lock = threading.Lock()
         self._init_schema()
 
     # ------------------------------------------------------------------
@@ -171,7 +175,14 @@ class DatabaseManager:
             conn.execute("PRAGMA journal_mode=WAL")
             conn.execute("PRAGMA synchronous=NORMAL")
             conn.execute("PRAGMA foreign_keys=ON")
+            if os.name != "nt":
+                try:
+                    os.chmod(self.db_path, 0o600)
+                except OSError:
+                    pass
             self._local.conn = conn
+            with self._connections_lock:
+                self._connections.add(conn)
         return conn
 
     def close(self) -> None:
@@ -182,6 +193,20 @@ class DatabaseManager:
             except sqlite3.Error:
                 pass
             self._local.conn = None
+            with self._connections_lock:
+                self._connections.discard(conn)
+
+    def close_all(self) -> None:
+        """Close every per-thread connection; call only after workers stop."""
+        with self._connections_lock:
+            connections = list(self._connections)
+            self._connections.clear()
+        for conn in connections:
+            try:
+                conn.close()
+            except sqlite3.Error:
+                pass
+        self._local.conn = None
 
     def _init_schema(self) -> None:
         with self._write_lock:
@@ -206,7 +231,8 @@ class DatabaseManager:
     def add_signature(self, file_hash: str, name: str, severity: str = "malicious",
                       source: str = "local") -> bool:
         file_hash = (file_hash or "").strip().lower()
-        if len(file_hash) not in (32, 40, 64):
+        if (len(file_hash) not in (32, 40, 64)
+                or any(char not in "0123456789abcdef" for char in file_hash)):
             return False
         try:
             self._execute(
@@ -227,7 +253,8 @@ class DatabaseManager:
             try:
                 for entry in entries:
                     file_hash = str(entry.get("hash", "")).strip().lower()
-                    if len(file_hash) not in (32, 40, 64):
+                    if (len(file_hash) not in (32, 40, 64)
+                            or any(char not in "0123456789abcdef" for char in file_hash)):
                         continue
                     conn.execute(
                         "INSERT INTO signatures(hash, name, severity, source, added_at) "
@@ -244,14 +271,73 @@ class DatabaseManager:
                 return 0
         return count
 
+    def import_clamav_hashes(self, entries: Iterable[Dict[str, Any]],
+                             source: str = "clamav", batch_size: int = 5000) -> int:
+        """Bulk-import ClamAV MD5/SHA1 hash signatures.
+
+        ClamAV databases contain hundreds of thousands of entries. Committing
+        in bounded batches keeps the WAL small and avoids holding a write lock
+        for the whole import.
+        """
+        accepted = 0
+        batch: List[tuple] = []
+        now = utc_now_iso()
+        with self._write_lock:
+            conn = self._connect()
+            try:
+                for entry in entries:
+                    file_hash = str(entry.get("hash", "")).strip().lower()
+                    if (len(file_hash) not in (32, 40, 64)
+                            or any(char not in "0123456789abcdef" for char in file_hash)):
+                        continue
+                    name = str(entry.get("name") or "ClamAV detection")[:240]
+                    batch.append((file_hash, name, "malicious", source, now))
+                    accepted += 1
+                    if len(batch) >= batch_size:
+                        conn.executemany(
+                            "INSERT INTO signatures(hash, name, severity, source, added_at) "
+                            "VALUES(?,?,?,?,?) ON CONFLICT(hash) DO UPDATE SET "
+                            "name=excluded.name, severity=excluded.severity, "
+                            "source=excluded.source",
+                            batch)
+                        conn.commit()
+                        batch.clear()
+                if batch:
+                    conn.executemany(
+                        "INSERT INTO signatures(hash, name, severity, source, added_at) "
+                        "VALUES(?,?,?,?,?) ON CONFLICT(hash) DO UPDATE SET "
+                        "name=excluded.name, severity=excluded.severity, "
+                        "source=excluded.source",
+                        batch)
+                    conn.commit()
+            except sqlite3.Error as exc:
+                conn.rollback()
+                LOGGER.error("ClamAV signature import failed: %s", exc)
+                return 0
+        return accepted
+
     def lookup_signature(self, file_hash: str) -> Optional[Dict[str, Any]]:
         file_hash = (file_hash or "").strip().lower()
         rows = self._query("SELECT * FROM signatures WHERE hash=?", (file_hash,))
         return dict(rows[0]) if rows else None
 
-    def signature_count(self) -> int:
-        rows = self._query("SELECT COUNT(*) AS c FROM signatures")
+    def signature_count(self, source: Optional[str] = None) -> int:
+        if source:
+            rows = self._query("SELECT COUNT(*) AS c FROM signatures WHERE source=?",
+                               (source,))
+        else:
+            rows = self._query("SELECT COUNT(*) AS c FROM signatures")
         return int(rows[0]["c"]) if rows else 0
+
+    def signature_sources(self) -> List[Dict[str, Any]]:
+        rows = self._query(
+            "SELECT source, COUNT(*) AS count FROM signatures GROUP BY source "
+            "ORDER BY count DESC")
+        return [dict(row) for row in rows]
+
+    def delete_signatures_by_source(self, source: str) -> int:
+        cur = self._execute("DELETE FROM signatures WHERE source=?", (source,))
+        return int(cur.rowcount or 0)
 
     def list_signatures(self, limit: int = 500, offset: int = 0) -> List[Dict[str, Any]]:
         rows = self._query(
@@ -276,6 +362,8 @@ class DatabaseManager:
             entries = raw
         else:
             entries = []
+        if not isinstance(entries, list):
+            return 0
         normalised = []
         for entry in entries:
             if isinstance(entry, str):
@@ -578,4 +666,10 @@ class DatabaseManager:
 
     def vacuum(self) -> None:
         with self._write_lock:
-            self._connect().execute("VACUUM")
+            conn = self._connect()
+            try:
+                conn.commit()
+                conn.execute("VACUUM")
+                conn.commit()
+            except sqlite3.Error as exc:
+                LOGGER.warning("Database vacuum failed: %s", exc)

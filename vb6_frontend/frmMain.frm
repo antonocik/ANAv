@@ -1462,16 +1462,28 @@ End Sub
 Private Sub AddSchedule()
     Dim response As String
     Dim body As String
+    Dim scanType As String
+    Dim scanPath As String
     If Len(Trim$(txtScheduleName.Text)) = 0 Then
         ShowToast "Schedule", "Enter a schedule name.", "warning"
         Exit Sub
     End If
+    scanType = LCase$(cboScheduleType.Text)
+    If scanType = "custom" Then
+        scanPath = Trim$(txtScanPath.Text)
+        If Len(scanPath) = 0 Then scanPath = PickFolder("Select a folder for this scheduled scan")
+        If Len(scanPath) = 0 Then
+            ShowToast "Schedule", "Choose a folder for a custom schedule.", "warning"
+            Exit Sub
+        End If
+    End If
     body = MakeBody( _
         "name", Trim$(txtScheduleName.Text), _
-        "type", LCase$(cboScheduleType.Text), _
+        "type", scanType, _
         "freq", LCase$(cboScheduleFreq.Text), _
         "time", Trim$(txtScheduleTime.Text), _
-        "weekday", CStr(cboScheduleWeekday.ListIndex))
+        "weekday", CStr(cboScheduleWeekday.ListIndex), _
+        "paths", scanPath)
     response = HttpPost("/api/schedules/add", body, 15000)
     ShowToast "Schedule", ApiMessage(response), IIf(ApiOk(response), "success", "error")
     If ApiOk(response) Then txtScheduleName.Text = ""

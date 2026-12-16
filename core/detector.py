@@ -71,6 +71,7 @@ class DetectionResult:
     score: int = 0
     sha256: str = ""
     md5: str = ""
+    sha1: str = ""
     size: int = 0
     reasons: List[str] = field(default_factory=list)
     threat_name: str = ""
@@ -92,6 +93,7 @@ class DetectionResult:
             "score": self.score,
             "sha256": self.sha256,
             "md5": self.md5,
+            "sha1": self.sha1,
             "size": self.size,
             "reasons": list(self.reasons),
             "threat_name": self.threat_name,
@@ -125,7 +127,10 @@ class Detector:
     # Configuration helpers
     # ------------------------------------------------------------------
     def _load_exclusions(self) -> List[str]:
-        exclusions = list(self.cfg.get("scan.exclusions", []) or [])
+        configured = self.cfg.get("scan.exclusions", []) or []
+        if isinstance(configured, str):
+            configured = [configured]
+        exclusions = [str(item) for item in configured if str(item).strip()]
         for internal in (config.USER_DATA_DIR, config.QUARANTINE_DIR):
             exclusions.append(str(internal))
         return exclusions
@@ -135,6 +140,12 @@ class Detector:
 
     def is_excluded(self, path: str) -> bool:
         normalised = os.path.normcase(os.path.abspath(path))
+        try:
+            user_data = os.path.normcase(os.path.abspath(str(config.USER_DATA_DIR)))
+            if normalised == user_data or normalised.startswith(user_data + os.sep):
+                return True
+        except (OSError, ValueError):
+            pass
         for pattern in self._exclusions:
             try:
                 candidate = os.path.normcase(os.path.abspath(os.path.expanduser(pattern)))
@@ -155,19 +166,28 @@ class Detector:
     # Hashing
     # ------------------------------------------------------------------
     @staticmethod
-    def hash_file(path: str, chunk_size: int = config.HASH_CHUNK_SIZE) -> Tuple[str, str, int]:
-        sha = hashlib.sha256()
+    def hash_file_extended(path: str,
+                           chunk_size: int = config.HASH_CHUNK_SIZE
+                           ) -> Tuple[str, str, str, int]:
+        sha256 = hashlib.sha256()
         md5 = hashlib.md5()
+        sha1 = hashlib.sha1()
         size = 0
         with open(path, "rb") as handle:
             while True:
                 chunk = handle.read(chunk_size)
                 if not chunk:
                     break
-                sha.update(chunk)
+                sha256.update(chunk)
                 md5.update(chunk)
+                sha1.update(chunk)
                 size += len(chunk)
-        return sha.hexdigest(), md5.hexdigest(), size
+        return sha256.hexdigest(), md5.hexdigest(), sha1.hexdigest(), size
+
+    @staticmethod
+    def hash_file(path: str, chunk_size: int = config.HASH_CHUNK_SIZE) -> Tuple[str, str, int]:
+        sha256, md5, _sha1, size = Detector.hash_file_extended(path, chunk_size)
+        return sha256, md5, size
 
     @staticmethod
     def hash_bytes(data: bytes) -> Tuple[str, str]:
@@ -178,8 +198,11 @@ class Detector:
     # ------------------------------------------------------------------
     def _rules_file(self) -> Path:
         user_rules = config.YARA_RULES_FILE
-        if user_rules.exists() and user_rules.stat().st_size > 0:
-            return user_rules
+        try:
+            if 0 < user_rules.stat().st_size <= 5 * 1024 * 1024:
+                return user_rules
+        except OSError:
+            pass
         return config.DEFAULT_YARA_RULES
 
     def load_yara(self, force: bool = False) -> Optional[Any]:
@@ -203,6 +226,16 @@ class Detector:
                 self._yara_error = str(exc)
                 self._yara_path = str(rules_path)
                 self._yara_rules = None
+                if rules_path != config.DEFAULT_YARA_RULES:
+                    try:
+                        self._yara_rules = yara.compile(
+                            filepath=str(config.DEFAULT_YARA_RULES))
+                        self._yara_path = str(rules_path)
+                        self._yara_error = (f"User rules rejected; using bundled rules: "
+                                            f"{exc}")
+                        LOGGER.warning("Falling back to bundled YARA rules")
+                    except Exception as fallback_exc:
+                        LOGGER.error("Bundled YARA rules also failed: %s", fallback_exc)
             return self._yara_rules
 
     @property
@@ -272,7 +305,8 @@ class Detector:
                 return result
 
             try:
-                result.sha256, result.md5, size_on_disk = self.hash_file(str(file_path))
+                (result.sha256, result.md5, result.sha1,
+                 size_on_disk) = self.hash_file_extended(str(file_path))
                 result.size = size_on_disk
             except (OSError, PermissionError) as exc:
                 result.error = f"cannot read file: {exc}"
@@ -286,7 +320,8 @@ class Detector:
                 return result
 
             signature = (self.db.lookup_signature(result.sha256)
-                         or self.db.lookup_signature(result.md5))
+                         or self.db.lookup_signature(result.md5)
+                         or self.db.lookup_signature(result.sha1))
             if signature:
                 result.verdict = VERDICT_MALICIOUS
                 result.score = 100
@@ -386,14 +421,15 @@ class Detector:
                 break
         if re.fullmatch(r"[a-z0-9]{12,}\.(exe|dll|scr|tmp|bat|ps1|js)", name_lower):
             add(15, "Random-looking executable filename")
-        if name_lower in ("autorun.inf", "desktop.ini") and name_lower == "autorun.inf":
+        if name_lower == "autorun.inf":
             add(35, "autorun.inf on a scanned path (USB worm vector)")
             result.threat_name = result.threat_name or "Heuristic.Autorun"
 
         # --- Location based --------------------------------------------
         lower_path = str(file_path).lower()
         temp_markers = ("\\temp\\", "/temp/", "/tmp/", "\\tmp\\", "/var/tmp/",
-                        "\\appdata\\local\\temp", "/dev/shm/")
+                        "\\appdata\\local\\temp", "/dev/shm/", "/private/tmp/",
+                        "/var/folders/")
         startup_markers = ("\\start menu\\programs\\startup", "/.config/autostart",
                            "/library/launchagents", "\\startup\\")
         if ext in config.DOUBLE_EXTENSION_EXECUTABLES:
@@ -618,7 +654,7 @@ class Detector:
             if (report.get("status") == "not_found"
                     and self.cfg.get("cloud.vt_upload_unknown", False)
                     and result.verdict == VERDICT_SUSPICIOUS):
-                upload = self.cloud.upload_file(result.path)
+                upload = self.cloud.upload_file(result.path, result.sha256)
                 if upload and int(upload.get("positives", 0)) > 0:
                     report = dict(report)
                     report.update({

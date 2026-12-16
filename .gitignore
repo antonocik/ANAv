@@ -18,3 +18,11 @@ vb6_frontend/*.obj
 vb6_frontend/*.pdb
 vb6_frontend/*.frx
 vb6_frontend/*.log
+
+# Local Windows build output (Wine or GitHub Actions)
+dist-win/
+build-win/
+
+# Local release packaging
+dist-installer/
+release-*/

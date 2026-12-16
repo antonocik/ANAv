@@ -10,13 +10,14 @@ import sys
 import threading
 import tkinter as tk
 from pathlib import Path
-from tkinter import messagebox
+from tkinter import filedialog, messagebox
 from types import SimpleNamespace
 from typing import Any, Callable, Dict, List, Optional
 
 import customtkinter as ctk
 
 import config
+from core.clamav import ClamAVManager
 from core.cloud_lookup import CloudLookup
 from core.detector import Detector
 from core.network_monitor import NetworkMonitor
@@ -32,13 +33,13 @@ from core.updater import SignatureUpdater
 from core.usb_guard import USBGuard
 from database.db_manager import DatabaseManager
 from ui.components import (
-    ACCENT, ACCENT_HOVER, AMBER, BG, BORDER, GREEN, MUTED, RED, SIDEBAR,
-    SURFACE_ALT, TEXT,
+    ACCENT, ACCENT_BRIGHT, ACCENT_HOVER, ACCENT_SOFT, AMBER, BG, BORDER,
+    GREEN, MUTED, ON_ACCENT, RED, SIDEBAR, SURFACE, SURFACE_ALT, TEXT,
     configure_styles, font,
 )
 from ui.views import (
-    DashboardView, LogsView, NetworkView, QuarantineView, ScanView, SettingsView,
-    ShieldsView, ToolsView,
+    DashboardView, DatabaseView, LogsView, NetworkView, QuarantineView, ScanView,
+    SettingsView, ShieldsView, ToolsView,
 )
 
 LOGGER = logging.getLogger(__name__)
@@ -54,14 +55,15 @@ SHIELD_DEFINITIONS = {
 }
 
 NAV_ITEMS = [
-    ("dashboard", "Dashboard", "\u25A3"),
-    ("scan", "Scan", "\u2315"),
-    ("quarantine", "Quarantine", "\u26BF"),
-    ("shields", "Shields", "\u26E8"),
+    ("dashboard", "Dashboard", "\u25C8"),
+    ("scan", "Scan", "\u25CE"),
+    ("quarantine", "Quarantine", "\u25A3"),
+    ("shields", "Shields", "\u25C6"),
     ("network", "Network", "\u21C4"),
-    ("tools", "Tools", "\u2692"),
-    ("logs", "Logs", "\u2263"),
-    ("settings", "Settings", "\u2699"),
+    ("database", "Database", "\u25A4"),
+    ("tools", "Tools", "\u2726"),
+    ("logs", "Logs", "\u2261"),
+    ("settings", "Settings", "\u25C9"),
 ]
 
 
@@ -69,7 +71,6 @@ class AntivirusApp(ctk.CTk):
     def __init__(self, start_minimized: bool = False):
         super().__init__()
         self.cfg = config.CONFIG
-        self.config = self.cfg
         self.tray = None
         self._closing = False
         self._event_queue: "queue.Queue[Dict[str, Any]]" = queue.Queue()
@@ -78,6 +79,7 @@ class AntivirusApp(ctk.CTk):
         self._open_dialogs: set = set()
 
         configure_styles(self)
+        self._set_window_icon()
         self._init_engines()
         self._build_ui()
         self._wire_callbacks()
@@ -87,10 +89,39 @@ class AntivirusApp(ctk.CTk):
 
         self.protocol("WM_DELETE_WINDOW", self.on_close)
         self.after(120, self._poll_queues)
-        self.after(max(250, int(self.cfg.get("ui.refresh_interval_ms", 2000))), self._tick)
+        self.after(self._refresh_interval(), self._tick)
         if start_minimized or self.cfg.get("ui.start_minimized", False):
             self.withdraw()
         self.show_view("dashboard")
+
+    # ------------------------------------------------------------------
+    # Branding / window icon
+    # ------------------------------------------------------------------
+    def _set_window_icon(self) -> None:
+        try:
+            if config.ICON_ICO.exists() and config.IS_WINDOWS:
+                self.iconbitmap(default=str(config.ICON_ICO))
+        except (tk.TclError, OSError):
+            pass
+        try:
+            if config.ICON_PNG.exists():
+                self._window_icon_photo = tk.PhotoImage(file=str(config.ICON_PNG))
+                self.iconphoto(True, self._window_icon_photo)
+        except (tk.TclError, OSError):
+            self._window_icon_photo = None
+
+    def _icon_image(self, size: int = 34):
+        try:
+            from PIL import Image
+            import customtkinter as ctk_module
+
+            if not config.ICON_PNG.exists():
+                return None
+            image = Image.open(config.ICON_PNG).convert("RGBA")
+            return ctk_module.CTkImage(light_image=image, dark_image=image,
+                                       size=(size, size))
+        except Exception:
+            return None
 
     # ------------------------------------------------------------------
     # Engine wiring
@@ -108,6 +139,7 @@ class AntivirusApp(ctk.CTk):
         self.detector = Detector(self.db, self.cfg)
         self.cloud = CloudLookup(self.db, self.cfg)
         self.detector.cloud = self.cloud
+        self.clamav = ClamAVManager(self.db, self.cfg, detector=self.detector)
         self.quarantine = QuarantineManager(self.db, self.cfg)
         self.scanner = ScanEngine(self.db, self.detector, self.cfg, self.quarantine)
         self.realtime = RealtimeMonitor(self.db, self.detector, self.cfg,
@@ -126,7 +158,8 @@ class AntivirusApp(ctk.CTk):
         self.network = NetworkMonitor(self.db, self.cfg,
                                       on_event=self._on_component_event)
         self.scheduler = ScanScheduler(self.db, self.cfg, self.scanner, self.updater,
-                                       on_event=self._on_component_event)
+                                       on_event=self._on_component_event,
+                                       clamav=self.clamav)
         self.tools = SimpleNamespace(shredder=FileShredder(self.cfg),
                                      cleaner=SystemCleaner(self.cfg))
         self.components = {
@@ -157,60 +190,73 @@ class AntivirusApp(ctk.CTk):
     # UI construction
     # ------------------------------------------------------------------
     def _build_ui(self) -> None:
-        self.title(f"{config.APP_NAME} {config.APP_VERSION}")
-        self.geometry("1300x840")
-        self.minsize(1080, 700)
+        self.title(f"{config.APP_NAME}  |  {config.APP_TAGLINE}")
+        self.geometry("1280x840")
+        self.minsize(1080, 680)
         self.configure(fg_color=BG)
         self._center_window()
         self.grid_columnconfigure(1, weight=1)
         self.grid_rowconfigure(0, weight=1)
 
-        sidebar = ctk.CTkFrame(self, width=232, fg_color=SIDEBAR, corner_radius=0)
+        sidebar = ctk.CTkFrame(self, width=258, fg_color=SIDEBAR, corner_radius=0)
         sidebar.grid(row=0, column=0, sticky="ns")
         sidebar.grid_propagate(False)
-        sidebar.grid_rowconfigure(9, weight=1)
+        sidebar.grid_rowconfigure(len(NAV_ITEMS) + 1, weight=1)
 
         logo = ctk.CTkFrame(sidebar, fg_color="transparent")
-        logo.grid(row=0, column=0, sticky="ew", padx=18, pady=(22, 18))
+        logo.grid(row=0, column=0, sticky="ew", padx=18, pady=(22, 16))
         logo.grid_columnconfigure(1, weight=1)
-        ctk.CTkLabel(logo, text="\u26E8", font=font(30, "bold"),
-                     text_color=ACCENT).grid(row=0, column=0, rowspan=2, padx=(0, 8))
-        ctk.CTkLabel(logo, text="ANTIVIRUS", font=font(15, "bold"),
+        logo_image = self._icon_image(40)
+        if logo_image is not None:
+            ctk.CTkLabel(logo, text="", image=logo_image).grid(
+                row=0, column=0, rowspan=2, padx=(0, 10))
+        else:
+            ctk.CTkLabel(logo, text="\u26E8", font=font(30, "bold"),
+                         text_color=ACCENT_BRIGHT).grid(
+                row=0, column=0, rowspan=2, padx=(0, 8))
+        ctk.CTkLabel(logo, text="AN AV", font=font(18, "bold"),
                      text_color=TEXT, anchor="w").grid(row=0, column=1, sticky="w")
-        ctk.CTkLabel(logo, text="ULTIMATE", font=font(9, "bold"),
-                     text_color=MUTED, anchor="w").grid(row=1, column=1, sticky="w")
+        ctk.CTkLabel(logo, text="SECURITY SUITE", font=font(8, "bold"),
+                     text_color=ACCENT_BRIGHT, anchor="w").grid(
+            row=1, column=1, sticky="w")
 
         self.nav_buttons: Dict[str, ctk.CTkButton] = {}
         for index, (key, label, glyph) in enumerate(NAV_ITEMS, start=1):
             button = ctk.CTkButton(
-                sidebar, text=f"  {glyph}   {label}", anchor="w", height=38,
-                corner_radius=8, fg_color="transparent", hover_color=SURFACE_ALT,
-                text_color=MUTED, font=font(12),
+                sidebar, text=f"  {glyph}   {label}", anchor="w", height=40,
+                corner_radius=10, fg_color="transparent", hover_color=SURFACE_ALT,
+                text_color=MUTED, font=font(11, "bold"),
                 command=lambda name=key: self.show_view(name))
             button.grid(row=index, column=0, sticky="ew", padx=12, pady=2)
             self.nav_buttons[key] = button
 
-        footer = ctk.CTkFrame(sidebar, fg_color="transparent")
-        footer.grid(row=10, column=0, sticky="ew", padx=16, pady=(10, 18))
+        footer = ctk.CTkFrame(sidebar, fg_color=SURFACE, corner_radius=12,
+                              border_width=1, border_color=BORDER)
+        footer.grid(row=len(NAV_ITEMS) + 2, column=0, sticky="ew",
+                    padx=12, pady=(10, 16))
         footer.grid_columnconfigure(0, weight=1)
+        ctk.CTkLabel(footer, text="PROTECTION STATUS", font=font(8, "bold"),
+                     text_color=MUTED, anchor="w").grid(
+            row=0, column=0, sticky="w", padx=12, pady=(10, 2))
         self.sidebar_status = ctk.CTkLabel(footer, text="\u25CF  Starting...",
                                            font=font(10, "bold"), text_color=AMBER,
                                            anchor="w")
-        self.sidebar_status.grid(row=0, column=0, sticky="w")
+        self.sidebar_status.grid(row=1, column=0, sticky="w", padx=12)
         ctk.CTkLabel(footer, text=f"Version {config.APP_VERSION}", font=font(9),
-                     text_color=MUTED, anchor="w").grid(row=1, column=0, sticky="w")
+                     text_color=MUTED, anchor="w").grid(
+            row=2, column=0, sticky="w", padx=12)
         self.sidebar_admin = ctk.CTkLabel(
             footer, text="Administrator" if config.is_admin() else "Standard user",
             font=font(9), text_color=GREEN if config.is_admin() else AMBER, anchor="w")
-        self.sidebar_admin.grid(row=2, column=0, sticky="w")
-        ctk.CTkButton(footer, text="Quick scan", height=34, corner_radius=8,
+        self.sidebar_admin.grid(row=3, column=0, sticky="w", padx=12)
+        ctk.CTkButton(footer, text="Quick scan", height=34, corner_radius=9,
                       fg_color=ACCENT, hover_color=ACCENT_HOVER,
-                      font=font(11, "bold"),
+                      text_color=ON_ACCENT, font=font(10, "bold"),
                       command=lambda: self.start_scan("quick")).grid(
-            row=3, column=0, sticky="ew", pady=(10, 0))
+            row=4, column=0, sticky="ew", padx=12, pady=(10, 12))
 
         self.page_container = ctk.CTkFrame(self, fg_color=BG, corner_radius=0)
-        self.page_container.grid(row=0, column=1, sticky="nsew", padx=22, pady=18)
+        self.page_container.grid(row=0, column=1, sticky="nsew", padx=24, pady=20)
         self.page_container.grid_rowconfigure(0, weight=1)
         self.page_container.grid_columnconfigure(0, weight=1)
 
@@ -220,6 +266,7 @@ class AntivirusApp(ctk.CTk):
             "quarantine": QuarantineView(self.page_container, self),
             "shields": ShieldsView(self.page_container, self),
             "network": NetworkView(self.page_container, self),
+            "database": DatabaseView(self.page_container, self),
             "tools": ToolsView(self.page_container, self),
             "logs": LogsView(self.page_container, self),
             "settings": SettingsView(self.page_container, self),
@@ -230,7 +277,7 @@ class AntivirusApp(ctk.CTk):
 
     def _center_window(self) -> None:
         try:
-            width, height = 1300, 840
+            width, height = 1280, 840
             screen_w = self.winfo_screenwidth()
             screen_h = self.winfo_screenheight()
             x = max(0, (screen_w - width) // 2)
@@ -246,7 +293,7 @@ class AntivirusApp(ctk.CTk):
         self.views[name].tkraise()
         for key, button in self.nav_buttons.items():
             if key == name:
-                button.configure(fg_color=SURFACE_ALT, text_color=TEXT)
+                button.configure(fg_color=ACCENT_SOFT, text_color=ACCENT_BRIGHT)
             else:
                 button.configure(fg_color="transparent", text_color=MUTED)
         try:
@@ -302,10 +349,18 @@ class AntivirusApp(ctk.CTk):
             except Exception:
                 LOGGER.exception("Shield sync failed for %s", type(view).__name__)
 
-    def reload_realtime(self) -> None:
+    def reload_realtime(self) -> bool:
         if self.realtime.is_running:
             self.realtime.stop()
-            self.realtime.start()
+        started = self.realtime.start()
+        self.cfg.set("shields.realtime", started)
+        if not started:
+            self.toast("Real-time protection",
+                       "Watchers could not be started; check folder permissions.",
+                       "error")
+        self._sync_shields()
+        self._update_sidebar_status()
+        return started
 
     def _update_sidebar_status(self) -> None:
         states = self.shield_states()
@@ -343,9 +398,12 @@ class AntivirusApp(ctk.CTk):
     def _poll_queues(self) -> None:
         if self._closing:
             return
-        try:
-            while True:
+        while True:
+            try:
                 kind, payload = self._ui_queue.get_nowait()
+            except queue.Empty:
+                break
+            try:
                 if kind == "progress":
                     self.views["scan"].on_progress(payload)
                 elif kind == "detection":
@@ -366,26 +424,35 @@ class AntivirusApp(ctk.CTk):
                         self.toast("Background task failed", str(exc), "error")
                 elif kind == "toast":
                     self.toast(*payload)
-        except queue.Empty:
-            pass
-        try:
-            while True:
+            except Exception:
+                LOGGER.exception("UI queue item failed: %s", kind)
+        while True:
+            try:
                 event = self._event_queue.get_nowait()
+            except queue.Empty:
+                break
+            try:
                 self._handle_event(event)
-        except queue.Empty:
-            pass
+            except Exception:
+                LOGGER.exception("UI event handler failed")
         self.after(120, self._poll_queues)
 
     def _tick(self) -> None:
         if self._closing:
             return
         try:
-            if self.current_view in ("dashboard", "shields", "network"):
+            if self.current_view in ("dashboard", "shields", "network", "database"):
                 self.views[self.current_view].refresh()
             self._update_sidebar_status()
         except Exception:
             LOGGER.exception("Periodic refresh failed")
-        self.after(max(250, int(self.cfg.get("ui.refresh_interval_ms", 2000))), self._tick)
+        self.after(self._refresh_interval(), self._tick)
+
+    def _refresh_interval(self) -> int:
+        try:
+            return max(250, int(self.cfg.get("ui.refresh_interval_ms", 2000)))
+        except (TypeError, ValueError):
+            return 2000
 
     # ------------------------------------------------------------------
     # Event handling
@@ -576,16 +643,16 @@ class AntivirusApp(ctk.CTk):
             toast.attributes("-alpha", 0.97)
         except tk.TclError:
             pass
-        frame = tk.Frame(toast, bg="#141B24", highlightbackground=color,
+        frame = tk.Frame(toast, bg=SURFACE, highlightbackground=color,
                          highlightthickness=1)
         frame.pack(fill="both", expand=True)
         tk.Frame(frame, bg=color, width=4).pack(side="left", fill="y")
-        body = tk.Frame(frame, bg="#141B24")
+        body = tk.Frame(frame, bg=SURFACE)
         body.pack(side="left", fill="both", expand=True, padx=12, pady=10)
-        tk.Label(body, text=title, bg="#141B24", fg="#E6EDF3",
+        tk.Label(body, text=title, bg=SURFACE, fg=TEXT,
                  font=(font(11).cget("family"), 11, "bold"),
                  anchor="w", justify="left").pack(fill="x")
-        tk.Label(body, text=message[:400], bg="#141B24", fg="#8A98A8",
+        tk.Label(body, text=message[:400], bg=SURFACE, fg=MUTED,
                  font=(font(10).cget("family"), 9), anchor="w", justify="left",
                  wraplength=330).pack(fill="x", pady=(3, 0))
         toast.update_idletasks()
@@ -654,14 +721,67 @@ class AntivirusApp(ctk.CTk):
     def _update_finished(self, result: Dict[str, Any]) -> None:
         self.toast("Signature update", result.get("message", ""),
                    "success" if result.get("ok") else "error")
-        if self.current_view == "dashboard":
-            self.views["dashboard"].refresh()
+        if self.current_view in ("dashboard", "database"):
+            self.views[self.current_view].refresh()
 
     def _yara_finished(self, result: Dict[str, Any]) -> None:
         self.toast("YARA update", result.get("message", ""),
                    "success" if result.get("ok") else "error")
-        if self.current_view == "dashboard":
-            self.views["dashboard"].refresh()
+        if self.current_view in ("dashboard", "database"):
+            self.views[self.current_view].refresh()
+
+    def run_clamav_update(self, force_download: bool = False) -> None:
+        self.toast("ClamAV database",
+                   "Updating ClamAV signatures. Large downloads can take several minutes.",
+                   "info")
+        self.run_background(lambda: self.clamav.update(force_download=force_download),
+                            on_success=self._clamav_finished)
+
+    def _clamav_finished(self, result: Dict[str, Any]) -> None:
+        self.toast("ClamAV database", result.get("message", ""),
+                   "success" if result.get("ok") else "error")
+        if self.current_view in ("dashboard", "database"):
+            self.views[self.current_view].refresh()
+
+    def run_all_updates(self) -> None:
+        self.toast("Database update", "Updating local signatures, YARA and ClamAV...",
+                   "info")
+
+        def task() -> Dict[str, Any]:
+            signatures = self.updater.update_signatures()
+            yara = self.updater.update_yara()
+            clamav = self.clamav.update()
+            ok = bool(signatures.get("ok") or yara.get("ok") or clamav.get("ok"))
+            messages = [str(item.get("message", "")) for item in
+                        (signatures, yara, clamav) if item.get("message")]
+            return {"ok": ok, "signatures": signatures, "yara": yara,
+                    "clamav": clamav,
+                    "message": "; ".join(messages) or "No update completed"}
+
+        self.run_background(task, on_success=self._all_updates_finished)
+
+    def _all_updates_finished(self, result: Dict[str, Any]) -> None:
+        self.toast("Database update", result.get("message", ""),
+                   "success" if result.get("ok") else "error")
+        if self.current_view in ("dashboard", "database"):
+            self.views[self.current_view].refresh()
+
+    def import_clamav_dialog(self) -> None:
+        path = filedialog.askopenfilename(
+            title="Import ClamAV database",
+            filetypes=[("ClamAV databases", "*.cvd *.cld *.hdb *.hsb *.mdb *.msb *.hdu *.hsu"),
+                       ("All files", "*.*")])
+        if not path:
+            return
+        self.toast("ClamAV import", f"Importing {Path(path).name}...", "info")
+        self.run_background(lambda: self.clamav.import_file(Path(path)),
+                            on_success=self._clamav_finished)
+
+    def purge_clamav_hashes(self) -> None:
+        removed = self.clamav.purge_imported()
+        self.toast("ClamAV", f"Removed {removed:,} imported hashes.", "success")
+        if self.current_view in ("dashboard", "database"):
+            self.views[self.current_view].refresh()
 
     def test_virustotal(self, callback: Callable[[Dict[str, Any]], None]) -> None:
         def on_error(exc: Exception) -> None:
@@ -714,7 +834,11 @@ class AntivirusApp(ctk.CTk):
         try:
             import ctypes
 
-            parameters = subprocess.list2cmdline([str(Path(config.BASE_DIR) / "main.py")])
+            if getattr(sys, "frozen", False):
+                parameters = ""
+            else:
+                parameters = subprocess.list2cmdline(
+                    [str(Path(config.BASE_DIR) / "main.py")])
             result = ctypes.windll.shell32.ShellExecuteW(  # type: ignore[attr-defined]
                 None, "runas", sys.executable, parameters, str(config.BASE_DIR), 1)
             if int(result) <= 32:
@@ -779,7 +903,7 @@ class AntivirusApp(ctk.CTk):
             except Exception:
                 LOGGER.debug("Tray stop failed", exc_info=True)
         try:
-            self.db.close()
+            self.db.close_all()
         except Exception:
             pass
         try:

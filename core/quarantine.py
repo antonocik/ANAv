@@ -20,6 +20,7 @@ import secrets
 import threading
 import time
 import uuid
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -141,6 +142,18 @@ class QuarantineManager:
         except Exception as exc:
             LOGGER.error("Failed to record quarantine entry: %s", exc)
             entry_id = 0
+            if original_removed and not source.exists():
+                try:
+                    self._decrypt_container(container, source)
+                except (OSError, QuarantineError) as restore_exc:
+                    LOGGER.error("Could not restore unrecorded quarantine file: %s",
+                                 restore_exc)
+            if source.exists():
+                try:
+                    container.unlink(missing_ok=True)
+                except OSError:
+                    pass
+            return None
 
         return {
             "id": entry_id,
@@ -185,8 +198,14 @@ class QuarantineManager:
             dst.write(mac.digest())
             dst.flush()
             os.fsync(dst.fileno())
+        if os.name != "nt":
+            try:
+                os.chmod(container, 0o600)
+            except OSError:
+                pass
 
-    def _decrypt_container(self, container: Path, destination: Path) -> str:
+    def _decrypt_container(self, container: Path, destination: Path,
+                           expected_sha256: str = "") -> str:
         key = self._key()
         with container.open("rb") as src:
             magic = src.read(len(MAGIC))
@@ -206,23 +225,32 @@ class QuarantineManager:
             remaining = cipher_length
             offset = 0
             destination.parent.mkdir(parents=True, exist_ok=True)
-            with destination.open("wb") as dst:
-                while remaining > 0:
-                    chunk = src.read(min(CHUNK, remaining))
-                    if not chunk:
-                        raise QuarantineError("Unexpected end of quarantine file")
-                    mac.update(chunk)
-                    plain = self._xor(chunk, key, nonce, offset) if encrypted else chunk
-                    dst.write(plain)
-                    digest.update(plain)
-                    offset += len(chunk)
-                    remaining -= len(chunk)
-                dst.flush()
-                os.fsync(dst.fileno())
-            stored_tag = src.read(TAG_SIZE)
-            if not hmac.compare_digest(stored_tag, mac.digest()):
-                destination.unlink(missing_ok=True)
-                raise QuarantineError("Integrity check failed (container modified)")
+            temporary = destination.with_name(
+                f".{destination.name}.{uuid.uuid4().hex}.restore")
+            try:
+                with temporary.open("wb") as dst:
+                    while remaining > 0:
+                        chunk = src.read(min(CHUNK, remaining))
+                        if not chunk:
+                            raise QuarantineError("Unexpected end of quarantine file")
+                        mac.update(chunk)
+                        plain = self._xor(chunk, key, nonce, offset) if encrypted else chunk
+                        dst.write(plain)
+                        digest.update(plain)
+                        offset += len(chunk)
+                        remaining -= len(chunk)
+                    dst.flush()
+                    os.fsync(dst.fileno())
+                stored_tag = src.read(TAG_SIZE)
+                if not hmac.compare_digest(stored_tag, mac.digest()):
+                    raise QuarantineError("Integrity check failed (container modified)")
+                restored_hash = digest.hexdigest()
+                if expected_sha256 and restored_hash != expected_sha256.strip().lower():
+                    raise QuarantineError("Restored file hash mismatch")
+                os.replace(temporary, destination)
+            except Exception:
+                temporary.unlink(missing_ok=True)
+                raise
             return digest.hexdigest()
 
     # ------------------------------------------------------------------
@@ -234,6 +262,8 @@ class QuarantineManager:
         if not record:
             return False, "Quarantine entry not found"
         container = Path(record["q_path"])
+        if not self.is_quarantined_path(str(container)):
+            return False, "Quarantine container path is outside the vault"
         if not container.exists():
             return False, "Quarantine container is missing from disk"
         destination = Path(target_path or record["original_path"])
@@ -245,18 +275,11 @@ class QuarantineManager:
         except OSError as exc:
             return False, f"Cannot create target directory: {exc}"
 
+        expected = str(record.get("sha256") or "")
         try:
-            restored_hash = self._decrypt_container(container, destination)
+            self._decrypt_container(container, destination, expected_sha256=expected)
         except (OSError, QuarantineError) as exc:
             return False, f"Restore failed: {exc}"
-
-        expected = str(record.get("sha256") or "")
-        if expected and restored_hash != expected:
-            try:
-                destination.unlink(missing_ok=True)
-            except OSError:
-                pass
-            return False, "Restored file hash mismatch, restore aborted"
 
         self.db.mark_quarantine_restored(entry_id)
         try:
@@ -270,6 +293,8 @@ class QuarantineManager:
         if not record:
             return False, "Quarantine entry not found"
         container = Path(record["q_path"])
+        if not self.is_quarantined_path(str(container)):
+            return False, "Quarantine container path is outside the vault"
         try:
             if container.exists():
                 self._overwrite_then_remove(container)
@@ -283,7 +308,11 @@ class QuarantineManager:
         try:
             size = path.stat().st_size
             with path.open("r+b") as handle:
-                handle.write(b"\x00" * min(size, 1024 * 1024))
+                remaining = size
+                while remaining > 0:
+                    block = min(CHUNK, remaining)
+                    handle.write(b"\x00" * block)
+                    remaining -= block
                 handle.flush()
                 os.fsync(handle.fileno())
         except OSError:
@@ -305,7 +334,9 @@ class QuarantineManager:
         removed = 0
         for entry in self.db.list_quarantine():
             try:
-                created = time.mktime(time.strptime(entry["created_at"], "%Y-%m-%dT%H:%M:%SZ"))
+                created = datetime.strptime(
+                    entry["created_at"], "%Y-%m-%dT%H:%M:%SZ"
+                ).replace(tzinfo=timezone.utc).timestamp()
             except (KeyError, ValueError):
                 continue
             if created < cutoff:
