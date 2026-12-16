@@ -269,7 +269,7 @@ def launch_gui(start_minimized: bool = False) -> int:
 # ---------------------------------------------------------------------------
 def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        prog="antivirus-ultimate",
+        prog="an-av",
         description="Modular antivirus with multi-layer detection and shields.")
     parser.add_argument("--cli", action="store_true",
                         help="run a headless scan instead of opening the GUI")
