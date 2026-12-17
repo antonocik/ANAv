@@ -5,6 +5,8 @@
   const $$ = (selector, root = document) => Array.from(root.querySelectorAll(selector));
   const number = new Intl.NumberFormat("en-US");
   const isAndroid = /AnAVAndroid/.test(navigator.userAgent);
+  const i18n = window.AnAVi18n;
+  const t = (key, vars) => i18n ? i18n.t(key, vars) : key;
 
   const toastStack = $("#toastStack");
   function toast(title, message, icon = "i-check") {
@@ -84,7 +86,7 @@
   function refreshShieldState() {
     const active = shieldSwitches.filter((toggle) => toggle.classList.contains("is-on")).length;
     shieldCount.textContent = String(active);
-    allShieldsButton.textContent = active === shieldSwitches.length ? "Disable all" : "Enable all";
+    allShieldsButton.textContent = active === shieldSwitches.length ? t("Disable all") : t("Enable all");
     const card = allShieldsButton.closest(".section-head");
     if (card) card.dataset.active = String(active);
   }
@@ -97,11 +99,11 @@
       if (card) {
         card.classList.toggle("is-off", !on);
         const state = $(".shield-state", card);
-        if (state) state.textContent = on ? "Active" : "Paused";
+        if (state) state.textContent = on ? t("Active") : t("Paused");
       }
       refreshShieldState();
-      const name = card ? $("h3", card).textContent : "Shield";
-      toast(on ? `${name} enabled` : `${name} paused`, on ? "Layer is back on watch." : "Traffic is passing without this layer.", on ? "i-check" : "i-alert");
+      const name = card ? $("h3", card).textContent : t("Shield");
+      toast(on ? t("{name} enabled", { name }) : t("{name} paused", { name }), on ? t("Layer is back on watch.") : t("Traffic is passing without this layer."), on ? "i-check" : "i-alert");
     });
   });
 
@@ -114,11 +116,11 @@
       if (card) {
         card.classList.toggle("is-off", !shouldEnable);
         const state = $(".shield-state", card);
-        if (state) state.textContent = shouldEnable ? "Active" : "Paused";
+        if (state) state.textContent = shouldEnable ? t("Active") : t("Paused");
       }
     });
     refreshShieldState();
-    toast(shouldEnable ? "All shields enabled" : "All shields paused", shouldEnable ? "Full defense-in-depth restored." : "Telemetry remains visible while shields rest.", shouldEnable ? "i-shield" : "i-alert");
+    toast(shouldEnable ? t("All shields enabled") : t("All shields paused"), shouldEnable ? t("Full defense-in-depth restored.") : t("Telemetry remains visible while shields rest."), shouldEnable ? "i-shield" : "i-alert");
   });
 
   /* Quick scan */
@@ -144,14 +146,14 @@
     scanTray.classList.remove("is-running");
     quickScan.disabled = false;
     stopScan.disabled = true;
-    scanLabel.textContent = "Quick scan · memory, startup, downloads";
+    scanLabel.textContent = t("Quick scan · memory, startup, downloads");
     if (completed) {
       setScan(100);
-      scanStatus.textContent = "Complete · no threats found";
-      toast("Quick scan complete", "4,812 objects checked. No active threats.", "i-check");
+      scanStatus.textContent = t("Complete · no threats found");
+      toast(t("Quick scan complete"), t("4,812 objects checked. No active threats."), "i-check");
     } else {
-      scanStatus.textContent = `Stopped at ${Math.round(scanValue)}%`;
-      toast("Scan stopped", "Partial results retained in the activity log.", "i-alert");
+      scanStatus.textContent = t("Stopped at {percent}%", { percent: Math.round(scanValue) });
+      toast(t("Scan stopped"), t("Partial results retained in the activity log."), "i-alert");
     }
   }
 
@@ -160,8 +162,8 @@
     scanValue = 0;
     setScan(0);
     scanTray.classList.add("is-running");
-    scanStatus.textContent = "Inspecting memory, startup and download roots…";
-    scanLabel.textContent = "Quick scan · in progress";
+    scanStatus.textContent = t("Inspecting memory, startup and download roots…");
+    scanLabel.textContent = t("Quick scan · in progress");
     quickScan.disabled = true;
     stopScan.disabled = false;
     scanTimer = window.setInterval(() => {
@@ -222,13 +224,13 @@
       bar.style.setProperty("--h", `${height}%`);
       bar.style.setProperty("--f", `${Math.min(100, flag * 18 + 5)}%`);
       bar.style.setProperty("--fo", flag ? "1" : "0");
-      bar.title = `${data.axis[Math.min(data.axis.length - 1, Math.floor((index / bars.length) * data.axis.length))]} · ${value} files · ${flag} flagged`;
+      bar.title = t("{axis} · {value} files · {flag} flagged", { axis: data.axis[Math.min(data.axis.length - 1, Math.floor((index / bars.length) * data.axis.length))], value, flag });
       chartBars.appendChild(bar);
     });
     chartTotal.textContent = number.format(data.total);
     chartThreats.textContent = number.format(data.threats);
     const axis = $(".chart-axis");
-    if (axis) axis.innerHTML = data.axis.map((label) => `<span>${label}</span>`).join("");
+    if (axis) axis.innerHTML = data.axis.map((label) => `<span>${t(label)}</span>`).join("");
   }
 
   rangeButtons.forEach((button) => {
@@ -244,7 +246,7 @@
   $("#refreshChart").addEventListener("click", () => {
     const active = rangeButtons.find((button) => button.classList.contains("is-active"));
     renderChart(active ? active.dataset.range : "24h", true);
-    toast("Telemetry refreshed", "Sampling window re-read from the local cache.", "i-refresh");
+    toast(t("Telemetry refreshed"), t("Sampling window re-read from the local cache."), "i-refresh");
   });
 
   renderChart("24h");
@@ -282,8 +284,8 @@
     dbPanel.classList.add("is-updating");
     dbProgress.hidden = false;
     dbProgressBar.style.width = "0%";
-    dbFoot.textContent = "freshclam · checking feed…";
-    toast("Database update started", "Checking main.cvd, daily.cvd and local YARA rules.", "i-refresh");
+    dbFoot.textContent = t("freshclam · checking feed…");
+    toast(t("Database update started"), t("Checking main.cvd, daily.cvd and local YARA rules."), "i-refresh");
     let progress = 0;
     dbTimer = window.setInterval(() => {
       progress += 6 + Math.random() * 9;
@@ -293,12 +295,12 @@
         dbTimer = null;
         const current = Number(dbCount.textContent.replace(/,/g, "")) || 12842;
         dbCount.textContent = number.format(current + 128);
-        dbUpdated.textContent = "just now";
+        dbUpdated.textContent = t("just now");
         dbFoot.textContent = "main.cvd · daily.cvd · yara";
         dbPanel.classList.remove("is-updating");
         updateDatabase.disabled = false;
         window.setTimeout(() => { dbProgress.hidden = true; }, 600);
-        toast("Signatures updated", "128 new definitions imported. Engine is healthy.", "i-db");
+        toast(t("Signatures updated"), t("128 new definitions imported. Engine is healthy."), "i-db");
       }
     }, 140);
   });
@@ -310,7 +312,7 @@
       row.style.opacity = "0.35";
       window.setTimeout(() => { row.style.opacity = "1"; }, 220);
     });
-    toast("Network sweep complete", "12 sockets mapped to local processes. No new blacklist matches.", "i-globe");
+    toast(t("Network sweep complete"), t("12 sockets mapped to local processes. No new blacklist matches."), "i-globe");
   });
 
   /* Quarantine */
@@ -328,13 +330,13 @@
     $$("[data-action]", row).forEach((item) => { item.disabled = true; });
     if (quarantineBadge) {
       const current = Number(quarantineBadge.textContent) || 7;
-      quarantineBadge.textContent = `${Math.max(0, current - 1)} files`;
+      quarantineBadge.textContent = t("{count} files", { count: Math.max(0, current - 1) });
     }
-    toast(action === "restore" ? "File restored" : "File deleted permanently", `${file} · ${action === "restore" ? "returned to origin after verification." : "overwritten and removed from the vault."}`, action === "restore" ? "i-restore" : "i-trash");
+    toast(action === "restore" ? t("File restored") : t("File deleted permanently"), action === "restore" ? t("{file} · returned to origin after verification.", { file }) : t("{file} · overwritten and removed from the vault.", { file }), action === "restore" ? "i-restore" : "i-trash");
   });
 
   $("#emptyQuarantine").addEventListener("click", () => {
-    toast("Vault summary", "7 items total · 4 shown in this preview · encrypted at rest.", "i-lock");
+    toast(t("Vault summary"), t("7 items total · 4 shown in this preview · encrypted at rest."), "i-lock");
   });
 
   /* Release metadata */
@@ -344,6 +346,14 @@
   const assetList = $("#assetList");
   const downloadTop = $("#downloadTop");
   const downloadInstaller = $("#downloadInstaller");
+  let releasePublishedAt = null;
+
+  function formatReleaseDate(value) {
+    if (!value) return "";
+    return new Date(value).toLocaleDateString(i18n && i18n.lang === "id" ? "id-ID" : "en-GB", {
+      day: "2-digit", month: "short", year: "numeric",
+    });
+  }
 
   function formatSize(bytes) {
     if (!bytes) return "—";
@@ -389,12 +399,9 @@
     })
     .then((release) => {
       releaseVersion.textContent = release.tag_name || "v1.0.4";
-      releaseState.textContent = release.prerelease ? "Pre-release" : isAndroid ? "Android build" : "Latest stable";
-      if (release.published_at) {
-        releaseDate.textContent = new Date(release.published_at).toLocaleDateString("en-GB", {
-          day: "2-digit", month: "short", year: "numeric",
-        });
-      }
+      releaseState.textContent = release.prerelease ? t("Pre-release") : isAndroid ? t("Android build") : t("Latest stable");
+      releasePublishedAt = release.published_at || null;
+      if (releasePublishedAt) releaseDate.textContent = formatReleaseDate(releasePublishedAt);
       if (!isAndroid) downloadTop.href = release.html_url || downloadTop.href;
       if (!isAndroid) downloadInstaller.href = release.html_url || downloadInstaller.href;
       renderAssets(release.assets || []);
@@ -411,12 +418,12 @@
     const deployCopy = $(".deploy-panel > p");
     const deployLink = $("#downloadInstaller");
     const topLink = $("#downloadTop");
-    if (deployEyebrow) deployEyebrow.textContent = "Deploy / Android";
-    if (deployTitle) deployTitle.innerHTML = "Put the perimeter<br>in your pocket.";
-    if (deployCopy) deployCopy.textContent = "A companion security console for Android. The dashboard ships inside the app; release data and updates come from GitHub.";
-    if (deployLink) $("span", deployLink).textContent = "Download APK";
-    if (topLink) $("span", topLink).textContent = "Get APK";
-    if (releaseState) releaseState.textContent = "Android build";
+    if (deployEyebrow) deployEyebrow.textContent = t("Deploy / Android");
+    if (deployTitle) deployTitle.innerHTML = t("Put the perimeter<br>in your pocket.");
+    if (deployCopy) deployCopy.textContent = t("A companion security console for Android. The dashboard ships inside the app; release data and updates come from GitHub.");
+    if (deployLink) $("span", deployLink).textContent = t("Download APK");
+    if (topLink) $("span", topLink).textContent = t("Get APK");
+    if (releaseState) releaseState.textContent = t("Android build");
     assetList.innerHTML = `<a href="https://github.com/antonocik/ANAv/releases/latest" target="_blank" rel="noreferrer"><span>AnAV-1.0.4-android.apk</span><span class="mono">APK</span><svg class="icon" aria-hidden="true"><use href="#i-arrow"></use></svg></a>`;
 
     const specTag = $(".spec-panel .panel-head > .mono");
@@ -438,15 +445,35 @@
     });
     const bridgeTitle = $(".spec-panel .bridge-note strong");
     const bridgeCopy = $(".spec-panel .bridge-note span:not(.status-dot)");
-    if (bridgeTitle) bridgeTitle.textContent = "Companion app";
-    if (bridgeCopy) bridgeCopy.textContent = "Dashboard bundled in APK; telemetry remains simulated.";
+    if (bridgeTitle) bridgeTitle.textContent = t("Companion app");
+    if (bridgeCopy) bridgeCopy.textContent = t("Dashboard bundled in APK; telemetry remains simulated.");
     const footerMid = $(".footer-mid");
-    if (footerMid) footerMid.textContent = "Android companion — telemetry is simulated. Desktop agent required for live data.";
+    if (footerMid) footerMid.textContent = t("Android companion — telemetry is simulated. Desktop agent required for live data.");
   }
+
+  /* Language changes */
+  window.addEventListener("anav:language", () => {
+    const active = navLinks.find((link) => link.classList.contains("is-active"));
+    if (active) crumbLabel.textContent = active.getAttribute("aria-label");
+    refreshShieldState();
+    const activeRange = rangeButtons.find((button) => button.classList.contains("is-active"));
+    renderChart(activeRange ? activeRange.dataset.range : "24h");
+    if (releasePublishedAt) releaseDate.textContent = formatReleaseDate(releasePublishedAt);
+    scanLabel.textContent = scanTimer ? t("Quick scan · in progress") : t("Quick scan · memory, startup, downloads");
+    if (scanTimer) {
+      scanStatus.textContent = t("Inspecting memory, startup and download roots…");
+    } else if (scanValue >= 100) {
+      scanStatus.textContent = t("Complete · no threats found");
+    } else if (scanValue > 0) {
+      scanStatus.textContent = t("Stopped at {percent}%", { percent: Math.round(scanValue) });
+    } else {
+      scanStatus.textContent = t("Ready when you are.");
+    }
+  });
 
   /* Initial state */
   applyPlatform();
   refreshShieldState();
   setScan(0);
-  scanStatus.textContent = "Ready when you are.";
+  scanStatus.textContent = t("Ready when you are.");
 })();

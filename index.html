@@ -17,7 +17,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;600;700&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="web/styles.css?v=20261219">
+  <link rel="stylesheet" href="web/styles.css?v=20261220">
 </head>
 <body>
   <svg class="sprite" aria-hidden="true">
@@ -83,6 +83,11 @@
           <strong id="crumbLabel">Overview</strong>
         </div>
         <div class="topbar-actions">
+          <div class="lang-switch" role="group" aria-label="Language / Bahasa" data-no-i18n>
+            <svg class="icon" aria-hidden="true"><use href="#i-globe"/></svg>
+            <button type="button" data-lang="en" aria-pressed="true">EN</button>
+            <button type="button" data-lang="id" aria-pressed="false">ID</button>
+          </div>
           <span class="live-chip"><i></i> Demo telemetry</span>
           <a class="ghost-btn" href="https://github.com/antonocik/ANAv" target="_blank" rel="noreferrer">
             <svg class="icon"><use href="#i-github"/></svg><span>Source</span>
@@ -518,6 +523,7 @@
   </div>
 
   <div class="toast-stack" id="toastStack" aria-live="polite" aria-atomic="false"></div>
-  <script src="web/app.js?v=20261219" defer></script>
+  <script src="web/i18n.js?v=20261220" defer></script>
+  <script src="web/app.js?v=20261220" defer></script>
 </body>
 </html>
