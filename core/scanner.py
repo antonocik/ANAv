@@ -346,7 +346,10 @@ class ScanEngine:
                 self._progress.message = "Scanning"
             self._emit_progress(force=True)
 
-            workers = max(1, int(self.cfg.get("scan.worker_threads", 8)))
+            configured_workers = max(1, int(self.cfg.get("scan.worker_threads", 4)))
+            # Keep the scan responsive on low-core laptops. Eight Python
+            # threads on a two-core machine mostly fight over the disk.
+            workers = min(configured_workers, max(2, os.cpu_count() or 4))
             max_pending = workers * 4
             executor = ThreadPoolExecutor(max_workers=workers, thread_name_prefix="Scanner")
             pending = set()

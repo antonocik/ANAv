@@ -235,6 +235,7 @@ class DataTable(ctk.CTkFrame):
         super().__init__(master, fg_color="transparent")
         self.columns = list(columns)
         self._data: List[Any] = []
+        self._rows_signature: Optional[tuple] = None
         self.grid_columnconfigure(0, weight=1)
         self.grid_rowconfigure(0, weight=1)
         keys = [column["key"] for column in self.columns]
@@ -259,21 +260,31 @@ class DataTable(ctk.CTkFrame):
 
     def set_rows(self, rows: Iterable[Any], tags: Optional[Iterable[str]] = None,
                  tag_fn: Optional[Callable[[Any], str]] = None) -> None:
-        self.clear()
-        self._data = []
         tag_list = list(tags) if tags is not None else None
+        prepared = []
+        signature = []
         for index, row in enumerate(rows):
-            self._data.append(row)
             if isinstance(row, dict):
                 values = [row.get(column["key"], "") for column in self.columns]
             else:
                 values = list(row)
             row_tag = tag_fn(row) if tag_fn else (tag_list[index] if tag_list else "")
+            prepared.append((row, values, row_tag))
+            signature.append((tuple(values), row_tag))
+        # Periodic dashboard/network refreshes often produce identical rows.
+        # Skip the Treeview teardown so selection and scroll position survive.
+        if signature == self._rows_signature:
+            return
+        self.clear()
+        for row, values, row_tag in prepared:
+            self._data.append(row)
             tag = (row_tag,) if row_tag else ()
             self.tree.insert("", "end", values=values, tags=tag)
+        self._rows_signature = signature
 
     def clear(self) -> None:
         self._data = []
+        self._rows_signature = None
         for item in self.tree.get_children():
             self.tree.delete(item)
 

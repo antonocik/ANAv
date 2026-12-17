@@ -439,6 +439,8 @@ dipakai dilewati.
 | Fitur registry/hosts ditolak | Jalankan **Run as Administrator** / `sudo` |
 | Network hanya menampilkan proses sendiri | Jalankan sebagai Administrator/root |
 | Scan terasa lambat | Turunkan `scan.worker_threads`, tambahkan exclusion, atau nonaktifkan deep scan sementara |
+| Jendela Windows sering “Not Responding” | Versi 1.0.4 memindahkan start shield, scan, dan update ke worker thread. Jika masih terjadi, tutup aplikasi lain yang berat, lalu pastikan `ui.refresh_interval_ms` minimal 3000 dan `scan.worker_threads` tidak lebih dari jumlah core CPU |
+| Aplikasi terasa berat saat idle | Nonaktifkan shield yang tidak dipakai (mis. Network atau Privacy) dari Dashboard; polling network minimal 8 detik dan privacy minimal 5 detik |
 | False positive | Tambahkan file ke whitelist di **Settings → Whitelist** |
 
 ---
@@ -465,7 +467,9 @@ import config
 config.CONFIG.update({"shields": {"realtime": False}, "scheduler": {"enabled": False}})
 from ui.app_window import AntivirusApp
 app = AntivirusApp(); app.update()
-for name in app.views: app.show_view(name); app.update()
+for name in ("scan", "quarantine", "shields", "network", "database",
+             "tools", "logs", "settings", "dashboard"):
+    app.show_view(name); app.update()
 app.shutdown(); print("GUI OK")
 PY
 ```
@@ -498,9 +502,31 @@ choco install innosetup -y
 "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" installer\AnAV.iss
 ```
 
-Installer per-user dibuat di `dist-installer\AnAV-Setup-1.0.3.exe` dengan
+Installer per-user dibuat di `dist-installer\AnAV-Setup-1.0.4.exe` dengan
 shortcut Start Menu, opsi shortcut Desktop, dan opsi start dengan Windows.
 Jalankan dari folder yang memiliki akses tulis ke `%APPDATA%\AnAV`.
+
+### Performa Windows (1.0.4)
+
+Perbaikan agar UI tidak sering “Not Responding” dan lebih ringan:
+
+- Dashboard dibangun lebih dulu; halaman lain dibuat saat pertama dibuka
+  (lazy loading), bukan seluruh Treeview sekaligus saat startup.
+- Start/stop shield berjalan di worker thread. Switch langsung berubah, lalu
+  status dikonfirmasi lewat toast.
+- Scan berjalan di thread pool; hasil dikirim ke UI lewat queue dan
+  dikoalesensikan agar ribuan file tidak membanjiri Tk.
+- Query statistik SQLite (signature, deteksi, karantina) memakai cache singkat
+  dan otomatis invalid saat ada write.
+- Network monitor memakai cache nama proses; tabel koneksi diperbarui tiap
+  8 detik, bukan tiap tick.
+- Polling shield diperlambat: network minimal 8 detik, privacy 10 detik,
+  persistence 10 detik, hosts 5 detik, USB 5 detik.
+- Bridge VB6 membuka listener HTTP lebih dulu, lalu menyalakan shield di
+  background; klien VB6 memakai polling bergantian dengan timeout 2 detik.
+- Scan junk di bridge berjalan di background. Halaman Tools tidak lagi
+  menunggu 60 detik dengan jendela “Not Responding”; hasil muncul saat poll
+  berikutnya.
 
 ### Database ClamAV
 

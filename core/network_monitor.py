@@ -39,6 +39,7 @@ class NetworkMonitor:
         self._connections: List[Dict[str, Any]] = []
         self._blacklist: List[Any] = []
         self._blacklist_raw: List[str] = []
+        self._process_cache: Dict[int, Tuple[float, str, str]] = {}
         self._last_alert: Dict[str, float] = {}
         self._last_access_alert = 0.0
         self._last_scan = 0.0
@@ -130,7 +131,7 @@ class NetworkMonitor:
         self._emit("network_stopped", message="Network monitoring stopped")
 
     def _poll_loop(self) -> None:
-        interval = max(2, int(self.cfg.get("network.poll_seconds", 5)))
+        interval = max(8, int(self.cfg.get("network.poll_seconds", 10)))
         while not self._stop_event.wait(interval):
             try:
                 self.snapshot()
@@ -193,15 +194,28 @@ class NetworkMonitor:
                     self._alert(entry)
         return results
 
-    @staticmethod
-    def _process_info(pid: int) -> Tuple[str, str]:
+    def _process_info(self, pid: int) -> Tuple[str, str]:
         if not pid:
             return "System", ""
+        now = time.monotonic()
+        with self._lock:
+            cached = self._process_cache.get(pid)
+            if cached is not None and now - cached[0] < 15.0:
+                return cached[1], cached[2]
         try:
             process = psutil.Process(pid)
-            return process.name(), process.exe()
+            name, exe = process.name(), process.exe()
         except (psutil.NoSuchProcess, psutil.AccessDenied, OSError):
-            return f"pid {pid}", ""
+            name, exe = f"pid {pid}", ""
+        with self._lock:
+            if len(self._process_cache) > 1000:
+                cutoff = now - 60.0
+                self._process_cache = {
+                    key: value for key, value in self._process_cache.items()
+                    if value[0] >= cutoff
+                }
+            self._process_cache[pid] = (now, name, exe)
+        return name, exe
 
     def _alert(self, entry: Dict[str, Any]) -> None:
         key = f"{entry['remote_ip']}|{entry['pid']}"

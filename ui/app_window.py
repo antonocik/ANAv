@@ -66,6 +66,18 @@ NAV_ITEMS = [
     ("settings", "Settings", "\u25C9"),
 ]
 
+VIEW_CLASSES = {
+    "dashboard": DashboardView,
+    "scan": ScanView,
+    "quarantine": QuarantineView,
+    "shields": ShieldsView,
+    "network": NetworkView,
+    "database": DatabaseView,
+    "tools": ToolsView,
+    "logs": LogsView,
+    "settings": SettingsView,
+}
+
 
 class AntivirusApp(ctk.CTk):
     def __init__(self, start_minimized: bool = False):
@@ -73,8 +85,10 @@ class AntivirusApp(ctk.CTk):
         self.cfg = config.CONFIG
         self.tray = None
         self._closing = False
-        self._event_queue: "queue.Queue[Dict[str, Any]]" = queue.Queue()
-        self._ui_queue: "queue.Queue[tuple]" = queue.Queue()
+        self._dashboard_dirty = False
+        self._shields_ready = False
+        self._event_queue: "queue.Queue[Dict[str, Any]]" = queue.Queue(maxsize=500)
+        self._ui_queue: "queue.Queue[tuple]" = queue.Queue(maxsize=2000)
         self._toasts: List[tk.Toplevel] = []
         self._open_dialogs: set = set()
 
@@ -83,12 +97,15 @@ class AntivirusApp(ctk.CTk):
         self._init_engines()
         self._build_ui()
         self._wire_callbacks()
-        self._start_shields()
+        # Paint the window first, then start watches in the background. Starting
+        # seven shields synchronously here made Windows mark the window as
+        # "Not Responding" on slower machines.
+        self.after(180, self._start_shields_async)
         if self.cfg.get("scheduler.enabled", True):
             self.scheduler.start()
 
         self.protocol("WM_DELETE_WINDOW", self.on_close)
-        self.after(120, self._poll_queues)
+        self.after(100, self._poll_queues)
         self.after(self._refresh_interval(), self._tick)
         if start_minimized or self.cfg.get("ui.start_minimized", False):
             self.withdraw()
@@ -172,19 +189,32 @@ class AntivirusApp(ctk.CTk):
             "network_monitor": self.network,
         }
 
-    def _start_shields(self) -> None:
-        for name, (cfg_key, label) in SHIELD_DEFINITIONS.items():
-            if not self.cfg.get(cfg_key, False):
-                continue
-            component = self.components[name]
-            try:
-                started = component.start()
-            except Exception:
-                LOGGER.exception("Failed to start %s", label)
-                started = False
-            if not started:
-                LOGGER.warning("%s could not start; disabling in configuration", label)
-                self.cfg.set(cfg_key, False)
+    def _start_shields_async(self) -> None:
+        """Start configured shields off the Tk thread.
+
+        Some Windows probes (registry, drives, process handles) take seconds.
+        Running them on the UI thread is what caused the window to stop
+        repainting during startup.
+        """
+        if self._closing:
+            return
+
+        def worker() -> None:
+            for name, (cfg_key, label) in SHIELD_DEFINITIONS.items():
+                if self._closing:
+                    return
+                if not self.cfg.get(cfg_key, False):
+                    continue
+                component = self.components[name]
+                try:
+                    started = component.start()
+                except Exception:
+                    LOGGER.exception("Failed to start %s", label)
+                    started = False
+                self._ui_queue.put(("shield_started", (name, started, label)))
+            self._ui_queue.put(("shields_ready", None))
+
+        threading.Thread(target=worker, name="ShieldStartup", daemon=True).start()
 
     # ------------------------------------------------------------------
     # UI construction
@@ -260,20 +290,28 @@ class AntivirusApp(ctk.CTk):
         self.page_container.grid_rowconfigure(0, weight=1)
         self.page_container.grid_columnconfigure(0, weight=1)
 
-        self.views: Dict[str, Any] = {
-            "dashboard": DashboardView(self.page_container, self),
-            "scan": ScanView(self.page_container, self),
-            "quarantine": QuarantineView(self.page_container, self),
-            "shields": ShieldsView(self.page_container, self),
-            "network": NetworkView(self.page_container, self),
-            "database": DatabaseView(self.page_container, self),
-            "tools": ToolsView(self.page_container, self),
-            "logs": LogsView(self.page_container, self),
-            "settings": SettingsView(self.page_container, self),
-        }
-        for view in self.views.values():
-            view.grid(row=0, column=0, sticky="nsew")
+        # Build pages on first use. Creating all nine pages up front is costly
+        # in CustomTkinter and delays the first paint by several seconds.
+        self.views: Dict[str, Any] = {}
+        self._view_classes = VIEW_CLASSES
         self.current_view = "dashboard"
+        self._ensure_view("dashboard")
+
+    def _ensure_view(self, name: str) -> Any:
+        view = self.views.get(name)
+        if view is not None:
+            return view
+        view_class = self._view_classes.get(name)
+        if view_class is None:
+            raise KeyError(name)
+        view = view_class(self.page_container, self)
+        view.grid(row=0, column=0, sticky="nsew")
+        self.views[name] = view
+        try:
+            view.sync_shields(self.shield_states())
+        except Exception:
+            LOGGER.exception("Shield sync failed for %s", name)
+        return view
 
     def _center_window(self) -> None:
         try:
@@ -287,17 +325,18 @@ class AntivirusApp(ctk.CTk):
             pass
 
     def show_view(self, name: str) -> None:
-        if name not in self.views:
+        if name not in self._view_classes:
             return
+        view = self._ensure_view(name)
         self.current_view = name
-        self.views[name].tkraise()
+        view.tkraise()
         for key, button in self.nav_buttons.items():
             if key == name:
                 button.configure(fg_color=ACCENT_SOFT, text_color=ACCENT_BRIGHT)
             else:
                 button.configure(fg_color="transparent", text_color=MUTED)
         try:
-            self.views[name].refresh()
+            view.refresh()
         except Exception:
             LOGGER.exception("Failed to refresh view %s", name)
 
@@ -317,33 +356,50 @@ class AntivirusApp(ctk.CTk):
             return False
         cfg_key, label = definition
         component = self.components[name]
+
+        def refresh_state() -> None:
+            self._sync_shields()
+            self._update_sidebar_status()
+
         if enabled:
-            try:
-                started = component.start()
-            except Exception as exc:
-                LOGGER.exception("Failed to start %s", label)
-                started = False
-                self.toast(label, f"Could not start: {exc}", "error")
-            if not started:
-                self.cfg.set(cfg_key, False)
-                self._sync_shields()
-                return False
+            if getattr(component, "is_running", False):
+                self.cfg.set(cfg_key, True)
+                return True
+            # Optimistic switch state; the worker confirms it shortly. Starting
+            # registry, watchdog and process probes on the Tk thread could
+            # block painting for several seconds.
             self.cfg.set(cfg_key, True)
-            self.toast(label, f"{label} enabled.", "success")
-        else:
-            try:
-                component.stop()
-            except Exception:
-                LOGGER.exception("Failed to stop %s", label)
-            self.cfg.set(cfg_key, False)
-            self.toast(label, f"{label} disabled.", "warning")
-        self._sync_shields()
-        self._update_sidebar_status()
+            self.toast(label, f"Starting {label.lower()}...", "info")
+
+            def started(ok: Any) -> None:
+                if not ok:
+                    self.cfg.set(cfg_key, False)
+                    self.toast(label, f"{label} could not start. "
+                                      "Check folder and registry permissions.",
+                               "error")
+                else:
+                    self.toast(label, f"{label} enabled.", "success")
+                refresh_state()
+
+            def start_failed(exc: Exception) -> None:
+                self.cfg.set(cfg_key, False)
+                self.toast(label, f"Could not start: {exc}", "error")
+                refresh_state()
+
+            self.run_background(component.start, on_success=started,
+                                on_error=start_failed)
+            refresh_state()
+            return True
+
+        self.cfg.set(cfg_key, False)
+        self.toast(label, f"{label} disabled.", "warning")
+        refresh_state()
+        self.run_background(component.stop)
         return True
 
     def _sync_shields(self) -> None:
         states = self.shield_states()
-        for view in self.views.values():
+        for view in list(self.views.values()):
             try:
                 view.sync_shields(states)
             except Exception:
@@ -363,6 +419,10 @@ class AntivirusApp(ctk.CTk):
         return started
 
     def _update_sidebar_status(self) -> None:
+        if not self._shields_ready:
+            self.sidebar_status.configure(text="\u25CF  Starting...",
+                                          text_color=AMBER)
+            return
         states = self.shield_states()
         active = sum(1 for value in states.values() if value)
         total = len(states)
@@ -398,20 +458,26 @@ class AntivirusApp(ctk.CTk):
     def _poll_queues(self) -> None:
         if self._closing:
             return
-        while True:
+        latest_progress: Optional[Dict[str, Any]] = None
+        processed = 0
+        while processed < 250:
             try:
                 kind, payload = self._ui_queue.get_nowait()
             except queue.Empty:
                 break
+            processed += 1
+            if kind == "progress":
+                # Keep only the newest progress sample. Draining a backlog of
+                # per-file updates in one Tk callback makes the window freeze.
+                latest_progress = payload
+                continue
             try:
-                if kind == "progress":
-                    self.views["scan"].on_progress(payload)
-                elif kind == "detection":
+                if kind == "detection":
                     self._on_detection(payload)
                 elif kind == "finished":
-                    self.views["scan"].scan_finished(payload)
+                    self._ensure_view("scan").scan_finished(payload)
                     if self.current_view == "dashboard":
-                        self.views["dashboard"].refresh()
+                        self._dashboard_dirty = True
                 elif kind == "callback":
                     callback, result = payload
                     if callback:
@@ -424,25 +490,50 @@ class AntivirusApp(ctk.CTk):
                         self.toast("Background task failed", str(exc), "error")
                 elif kind == "toast":
                     self.toast(*payload)
+                elif kind == "shield_started":
+                    name, started, label = payload
+                    if not started:
+                        definition = SHIELD_DEFINITIONS.get(name)
+                        if definition:
+                            self.cfg.set(definition[0], False)
+                        LOGGER.warning("%s could not start; disabled", label)
+                    self._sync_shields()
+                    self._update_sidebar_status()
+                elif kind == "shields_ready":
+                    self._shields_ready = True
+                    self._sync_shields()
+                    self._update_sidebar_status()
             except Exception:
                 LOGGER.exception("UI queue item failed: %s", kind)
-        while True:
+        if latest_progress is not None:
+            try:
+                self._ensure_view("scan").on_progress(latest_progress)
+            except Exception:
+                LOGGER.exception("Progress UI update failed")
+        processed = 0
+        while processed < 100:
             try:
                 event = self._event_queue.get_nowait()
             except queue.Empty:
                 break
+            processed += 1
             try:
                 self._handle_event(event)
             except Exception:
                 LOGGER.exception("UI event handler failed")
-        self.after(120, self._poll_queues)
+        backlog = (not self._ui_queue.empty()) or (not self._event_queue.empty())
+        self.after(40 if backlog else 120, self._poll_queues)
 
     def _tick(self) -> None:
         if self._closing:
             return
         try:
-            if self.current_view in ("dashboard", "shields", "network", "database"):
-                self.views[self.current_view].refresh()
+            # A hidden tray window does not need repainting or database polls.
+            if self.winfo_viewable() and self.current_view in (
+                    "dashboard", "shields", "network", "database"):
+                self._ensure_view(self.current_view).refresh()
+                if self.current_view == "dashboard":
+                    self._dashboard_dirty = False
             self._update_sidebar_status()
         except Exception:
             LOGGER.exception("Periodic refresh failed")
@@ -610,11 +701,13 @@ class AntivirusApp(ctk.CTk):
 
     def _on_detection(self, payload: Dict[str, Any]) -> None:
         try:
-            self.views["scan"].add_detection(payload)
+            self._ensure_view("scan").add_detection(payload)
         except Exception:
             LOGGER.exception("Could not add detection to the scan view")
         if self.current_view == "dashboard":
-            self.views["dashboard"].refresh()
+            # Let the periodic tick refresh once instead of rebuilding the
+            # dashboard table for every detection in a burst.
+            self._dashboard_dirty = True
 
     # ------------------------------------------------------------------
     # Notifications

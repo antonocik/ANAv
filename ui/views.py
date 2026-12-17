@@ -1138,6 +1138,7 @@ class NetworkView(BaseView):
         self.status_pill = StatusPill(self.header_right, "Idle", MUTED)
         self.status_pill.pack(anchor="e")
         self.content.grid_rowconfigure(2, weight=1)
+        self._last_table_refresh = 0.0
 
         stats = ctk.CTkFrame(self.content, fg_color="transparent")
         stats.grid(row=0, column=0, sticky="ew")
@@ -1190,8 +1191,9 @@ class NetworkView(BaseView):
         self.table.grid(row=0, column=0, sticky="nsew")
 
     def _refresh_now(self) -> None:
-        self.app.network.snapshot()
-        self.refresh()
+        self.app.toast("Network monitor", "Refreshing connections...", "info")
+        self.app.run_background(self.app.network.snapshot,
+                                on_success=lambda _result: self.refresh(True))
 
     def _reload_blacklist(self) -> None:
         count = self.app.network.load_blacklist()
@@ -1210,23 +1212,28 @@ class NetworkView(BaseView):
         self.app.toast("Process", message, "success" if ok else "error")
         self._refresh_now()
 
-    def refresh(self) -> None:
-        connections = self.app.network.get_connections(300)
-        rows = []
-        for entry in connections:
-            flag = ("BLACKLISTED" if entry["blacklisted"]
-                    else ("odd port" if entry["suspicious_port"] else ""))
-            rows.append({
-                "process": entry.get("process", ""),
-                "pid": entry.get("pid", 0),
-                "remote": entry.get("remote", ""),
-                "local": entry.get("local", ""),
-                "status": entry.get("status", ""),
-                "flag": flag,
-            })
-        self.table.set_rows(rows, tag_fn=lambda row: (
-            "bad" if row["flag"] == "BLACKLISTED"
-            else ("warn" if row["flag"] else "")))
+    def refresh(self, force_table: bool = False) -> None:
+        now = time.monotonic()
+        # Rebuilding a 300-row Treeview every three seconds made selection
+        # jump and consumed CPU. Cards update often; the table every 8s.
+        if force_table or now - self._last_table_refresh >= 8.0:
+            connections = self.app.network.get_connections(300)
+            rows = []
+            for entry in connections:
+                flag = ("BLACKLISTED" if entry["blacklisted"]
+                        else ("odd port" if entry["suspicious_port"] else ""))
+                rows.append({
+                    "process": entry.get("process", ""),
+                    "pid": entry.get("pid", 0),
+                    "remote": entry.get("remote", ""),
+                    "local": entry.get("local", ""),
+                    "status": entry.get("status", ""),
+                    "flag": flag,
+                })
+            self.table.set_rows(rows, tag_fn=lambda row: (
+                "bad" if row["flag"] == "BLACKLISTED"
+                else ("warn" if row["flag"] else "")))
+            self._last_table_refresh = now
         status = self.app.network.status()
         self.cards["active"].update_value(status["connections"], "current sockets")
         self.cards["flagged"].update_value(status["blacklisted"], "blacklist matches")
@@ -1897,7 +1904,8 @@ class SettingsView(BaseView):
         scan_type = self.schedule_type.get().lower()
         paths = None
         if scan_type == "custom":
-            raw = self.app.views["scan"].path_entry.get().strip()
+            scan_view = self.app.views.get("scan")
+            raw = scan_view.path_entry.get().strip() if scan_view is not None else ""
             if not raw or not os.path.exists(raw):
                 raw = filedialog.askdirectory(
                     title="Choose the folder for this scheduled scan")

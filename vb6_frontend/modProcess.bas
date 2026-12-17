@@ -43,7 +43,7 @@ End Function
 
 Public Function PingEngine() As Boolean
     Dim response As String
-    response = HttpGet("/api/ping.txt", 1200)
+    response = HttpGet("/api/ping.txt", 600)
     PingEngine = ApiOk(response)
 End Function
 

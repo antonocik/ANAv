@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import Any, Dict, Optional
 
 APP_NAME = "An AV"
-APP_VERSION = "1.0.3"
+APP_VERSION = "1.0.4"
 APP_PUBLISHER = "An AV Security"
 APP_TAGLINE = "Layered endpoint security"
 
@@ -144,7 +144,7 @@ DEFAULT_CONFIG: Dict[str, Any] = {
         "start_minimized": False,
         "close_to_tray": True,
         "show_notifications": True,
-        "refresh_interval_ms": 2000,
+        "refresh_interval_ms": 3000,
     },
     "cloud": {
         "virustotal_enabled": False,
@@ -155,7 +155,7 @@ DEFAULT_CONFIG: Dict[str, Any] = {
         "timeout_seconds": 15,
     },
     "scan": {
-        "worker_threads": 8,
+        "worker_threads": 4,
         "deep_scan": True,
         "max_file_size_mb": MAX_FILE_SIZE_MB,
         "follow_symlinks": False,
@@ -211,11 +211,11 @@ DEFAULT_CONFIG: Dict[str, Any] = {
         "webcam": True,
         "microphone": True,
         "trusted_apps": [],
-        "poll_seconds": 5,
+        "poll_seconds": 10,
     },
     "network": {
         "blacklist_file": str(DEFAULT_IP_BLACKLIST),
-        "poll_seconds": 5,
+        "poll_seconds": 10,
         "alert_on_blacklist": True,
         "show_system_processes": False,
     },
