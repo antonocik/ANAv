@@ -705,24 +705,24 @@ def test_app_update_version_and_asset_selection(cfg: ConfigManager,
                                                 monkeypatch) -> None:
     assert version_key("v1.0.4") == (1, 0, 4)
     assert version_key("1.0.10") > version_key("1.0.9")
-    assert _safe_filename("../../AnAV-Setup-1.0.5.exe") == "AnAV-Setup-1.0.5.exe"
+    assert _safe_filename("../../AnAV-Setup-1.0.6.exe") == "AnAV-Setup-1.0.6.exe"
     assert _trusted_download_url("https://github.com/antonocik/ANAv/releases")
     assert not _trusted_download_url("http://github.com/antonocik/ANAv/releases")
     assert not _trusted_download_url("https://example.com/AnAV-Setup.exe")
 
     releases = [{
-        "tag_name": "v1.0.5",
+        "tag_name": "v1.0.6",
         "draft": False,
         "prerelease": False,
-        "html_url": "https://github.com/antonocik/ANAv/releases/tag/v1.0.5",
+        "html_url": "https://github.com/antonocik/ANAv/releases/tag/v1.0.6",
         "published_at": "2026-12-17T00:00:00Z",
         "body": "Security fixes",
         "assets": [
-            {"name": "AnAV-Setup-1.0.5.exe",
-             "browser_download_url": "https://github.com/antonocik/ANAv/releases/download/v1.0.5/AnAV-Setup-1.0.5.exe",
+            {"name": "AnAV-Setup-1.0.6.exe",
+             "browser_download_url": "https://github.com/antonocik/ANAv/releases/download/v1.0.6/AnAV-Setup-1.0.6.exe",
              "size": 1024, "digest": "sha256:" + "a" * 64},
             {"name": "SHA256SUMS.txt",
-             "browser_download_url": "https://github.com/antonocik/ANAv/releases/download/v1.0.5/SHA256SUMS.txt",
+             "browser_download_url": "https://github.com/antonocik/ANAv/releases/download/v1.0.6/SHA256SUMS.txt",
              "size": 100},
         ],
     }]
@@ -740,6 +740,6 @@ def test_app_update_version_and_asset_selection(cfg: ConfigManager,
     result = AppUpdater(cfg).check()
     assert result["ok"] is True
     assert result["available"] is True
-    assert result["latest"] == "v1.0.5"
-    assert result["installer_name"] == "AnAV-Setup-1.0.5.exe"
+    assert result["latest"] == "v1.0.6"
+    assert result["installer_name"] == "AnAV-Setup-1.0.6.exe"
     assert result["installer_sha256"] == "a" * 64

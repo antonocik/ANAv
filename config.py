@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import Any, Dict, Optional
 
 APP_NAME = "An AV"
-APP_VERSION = "1.0.4"
+APP_VERSION = "1.0.5"
 APP_PUBLISHER = "An AV Security"
 APP_TAGLINE = "Layered endpoint security"
 

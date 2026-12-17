@@ -17,6 +17,18 @@ VirusTotal API v3.
 
 ---
 
+## Apa yang baru di 1.0.5
+
+- Tombol **Update app** di sidebar, Dashboard, Settings, dan tray: cek rilis
+  GitHub, unduh installer Windows, verifikasi SHA-256, lalu jalankan installer.
+- Sidebar kini memakai navigation rail yang dapat di-scroll; kartu status
+  proteksi dan tombol Quick scan/Update app tetap terlihat pada window kecil
+  dan layar high-DPI.
+- Workflow rilis Windows sekarang menghasilkan dan melampirkan
+  `SHA256SUMS.txt` bersama `AnAV.exe` dan installer.
+
+---
+
 ## Tangkapan Layar
 
 <table>
@@ -551,7 +563,7 @@ choco install innosetup -y
 "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" installer\AnAV.iss
 ```
 
-Installer per-machine dibuat di `dist-installer\AnAV-Setup-1.0.4.exe` dengan
+Installer per-machine dibuat di `dist-installer\AnAV-Setup-1.0.5.exe` dengan
 shortcut Start Menu, opsi shortcut Desktop, dan opsi start dengan Windows.
 Secara default installer menaruh aplikasi di `C:\Program Files\An AV`
 (`{autopf}\An AV`) dan meminta hak administrator. State aplikasi yang dapat
