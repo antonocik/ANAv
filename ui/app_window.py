@@ -37,8 +37,8 @@ from database.db_manager import DatabaseManager
 from ui.components import (
     ACCENT, ACCENT_BRIGHT, ACCENT_HOVER, ACCENT_SOFT, AMBER, BG, BORDER,
     DANGER_HOVER, DANGER_SOFT, GLASS_BORDER, GREEN, MUTED, ON_ACCENT, RED,
-    SIDEBAR, SUCCESS_HOVER, SUCCESS_SOFT, SURFACE, SURFACE_ALT, TEXT,
-    WaterBackdrop, WaterRibbon, configure_styles, font,
+    SIDEBAR, SUCCESS_HOVER, SUCCESS_SOFT, SURFACE, SURFACE_ALT, SURFACE_HOVER,
+    TEXT, WaterBackdrop, WaterRibbon, configure_styles, font,
 )
 from ui.views import (
     DashboardView, DatabaseView, LogsView, NetworkView, QuarantineView, ScanView,
@@ -261,6 +261,7 @@ class AntivirusApp(ctk.CTk):
                                border_color=GLASS_BORDER)
         sidebar.grid(row=0, column=0, sticky="ns")
         sidebar.grid_propagate(False)
+        sidebar.grid_columnconfigure(0, weight=1)
         # Keep the footer visible even on small or high-DPI screens. Only the
         # navigation rail scrolls; the protection status card stays pinned.
         sidebar.grid_rowconfigure(1, weight=1)
@@ -298,8 +299,9 @@ class AntivirusApp(ctk.CTk):
             button.grid(row=index, column=0, sticky="ew", padx=12, pady=2)
             self.nav_buttons[key] = button
 
-        self.sidebar_water = WaterRibbon(sidebar, height=52, background=SIDEBAR)
-        self.sidebar_water.grid(row=2, column=0, sticky="sew", padx=12,
+        self.sidebar_water = WaterRibbon(sidebar, width=1, height=52,
+                                         background=SIDEBAR)
+        self.sidebar_water.grid(row=2, column=0, sticky="ew", padx=12,
                                 pady=(4, 0))
 
         footer = ctk.CTkFrame(sidebar, fg_color=SURFACE, corner_radius=16,
@@ -322,15 +324,15 @@ class AntivirusApp(ctk.CTk):
         self.sidebar_admin.grid(row=3, column=0, sticky="w", padx=12)
         footer_actions = ctk.CTkFrame(footer, fg_color="transparent")
         footer_actions.grid(row=4, column=0, sticky="ew", padx=12, pady=(8, 8))
-        footer_actions.grid_columnconfigure(0, weight=1)
-        footer_actions.grid_columnconfigure(1, weight=1)
-        ctk.CTkButton(footer_actions, text="Quick scan", height=28,
+        footer_actions.grid_columnconfigure(0, weight=1, uniform="footer")
+        footer_actions.grid_columnconfigure(1, weight=1, uniform="footer")
+        ctk.CTkButton(footer_actions, text="Quick scan", width=72, height=28,
                       corner_radius=9, fg_color=ACCENT,
                       hover_color=ACCENT_HOVER, text_color=ON_ACCENT,
                       font=font(10, "bold"),
                       command=lambda: self.start_scan("quick")).grid(
             row=0, column=0, sticky="ew", padx=(0, 4))
-        ctk.CTkButton(footer_actions, text="Update app", height=28,
+        ctk.CTkButton(footer_actions, text="Update app", width=72, height=28,
                       corner_radius=9, fg_color=SURFACE_ALT,
                       hover_color=SURFACE_HOVER, text_color=ACCENT_BRIGHT,
                       font=font(10, "bold"),

@@ -17,6 +17,15 @@ VirusTotal API v3.
 
 ---
 
+## Apa yang baru di 1.0.6
+
+- Memperbaiki crash saat startup GUI karena konstanta warna sidebar belum
+  diimpor.
+- Sidebar sekarang benar-benar responsif: ribbon dekoratif tidak lagi memaksa
+  lebar melebihi panel, dan tombol Quick scan/Update app tidak terpotong.
+- Diuji pada ukuran minimum 1080×680: footer proteksi, Quick scan, dan
+  Update app tetap terlihat.
+
 ## Apa yang baru di 1.0.5
 
 - Tombol **Update app** di sidebar, Dashboard, Settings, dan tray: cek rilis
@@ -563,7 +572,7 @@ choco install innosetup -y
 "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" installer\AnAV.iss
 ```
 
-Installer per-machine dibuat di `dist-installer\AnAV-Setup-1.0.5.exe` dengan
+Installer per-machine dibuat di `dist-installer\AnAV-Setup-1.0.6.exe` dengan
 shortcut Start Menu, opsi shortcut Desktop, dan opsi start dengan Windows.
 Secara default installer menaruh aplikasi di `C:\Program Files\An AV`
 (`{autopf}\An AV`) dan meminta hak administrator. State aplikasi yang dapat
