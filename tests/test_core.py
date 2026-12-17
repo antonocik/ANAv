@@ -818,7 +818,7 @@ def test_app_update_version_and_asset_selection(cfg: ConfigManager,
                                                 monkeypatch) -> None:
     assert version_key("v1.0.4") == (1, 0, 4)
     assert version_key("1.0.10") > version_key("1.0.9")
-    assert _safe_filename("../../AnAV-Setup-1.0.6.1.exe") == "AnAV-Setup-1.0.6.1.exe"
+    assert _safe_filename("../../AnAV-Setup-1.0.7.exe") == "AnAV-Setup-1.0.7.exe"
     assert _trusted_download_url("https://github.com/antonocik/ANAv/releases")
     assert not _trusted_download_url("http://github.com/antonocik/ANAv/releases")
     assert not _trusted_download_url("https://example.com/AnAV-Setup.exe")
