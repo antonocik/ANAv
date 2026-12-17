@@ -261,7 +261,9 @@ class AntivirusApp(ctk.CTk):
                                border_color=GLASS_BORDER)
         sidebar.grid(row=0, column=0, sticky="ns")
         sidebar.grid_propagate(False)
-        sidebar.grid_rowconfigure(len(NAV_ITEMS) + 1, weight=1)
+        # Keep the footer visible even on small or high-DPI screens. Only the
+        # navigation rail scrolls; the protection status card stays pinned.
+        sidebar.grid_rowconfigure(1, weight=1)
 
         logo = ctk.CTkFrame(sidebar, fg_color="transparent")
         logo.grid(row=0, column=0, sticky="ew", padx=18, pady=(22, 16))
@@ -281,27 +283,32 @@ class AntivirusApp(ctk.CTk):
             row=1, column=1, sticky="w")
 
         self.nav_buttons: Dict[str, ctk.CTkButton] = {}
-        for index, (key, label, glyph) in enumerate(NAV_ITEMS, start=1):
+        nav_scroll = ctk.CTkScrollableFrame(
+            sidebar, fg_color="transparent", corner_radius=0,
+            scrollbar_button_color=SURFACE_ALT,
+            scrollbar_button_hover_color=SURFACE_HOVER)
+        nav_scroll.grid(row=1, column=0, sticky="nsew")
+        nav_scroll.grid_columnconfigure(0, weight=1)
+        for index, (key, label, glyph) in enumerate(NAV_ITEMS):
             button = ctk.CTkButton(
-                sidebar, text=f"  {glyph}   {label}", anchor="w", height=40,
+                nav_scroll, text=f"  {glyph}   {label}", anchor="w", height=40,
                 corner_radius=10, fg_color="transparent", hover_color=SURFACE_ALT,
                 text_color=MUTED, font=font(11, "bold"),
                 command=lambda name=key: self.show_view(name))
             button.grid(row=index, column=0, sticky="ew", padx=12, pady=2)
             self.nav_buttons[key] = button
 
-        self.sidebar_water = WaterRibbon(sidebar, height=62, background=SIDEBAR)
-        self.sidebar_water.grid(row=len(NAV_ITEMS) + 1, column=0,
-                                sticky="sew", padx=12, pady=(6, 0))
+        self.sidebar_water = WaterRibbon(sidebar, height=52, background=SIDEBAR)
+        self.sidebar_water.grid(row=2, column=0, sticky="sew", padx=12,
+                                pady=(4, 0))
 
         footer = ctk.CTkFrame(sidebar, fg_color=SURFACE, corner_radius=16,
                               border_width=1, border_color=BORDER)
-        footer.grid(row=len(NAV_ITEMS) + 2, column=0, sticky="ew",
-                    padx=12, pady=(10, 16))
+        footer.grid(row=3, column=0, sticky="ew", padx=12, pady=(6, 10))
         footer.grid_columnconfigure(0, weight=1)
         ctk.CTkLabel(footer, text="PROTECTION STATUS", font=font(8, "bold"),
                      text_color=MUTED, anchor="w").grid(
-            row=0, column=0, sticky="w", padx=12, pady=(10, 2))
+            row=0, column=0, sticky="w", padx=12, pady=(8, 2))
         self.sidebar_status = ctk.CTkLabel(footer, text="\u25CF  Starting...",
                                            font=font(10, "bold"), text_color=AMBER,
                                            anchor="w")
@@ -314,16 +321,16 @@ class AntivirusApp(ctk.CTk):
             font=font(9), text_color=GREEN if config.is_admin() else AMBER, anchor="w")
         self.sidebar_admin.grid(row=3, column=0, sticky="w", padx=12)
         footer_actions = ctk.CTkFrame(footer, fg_color="transparent")
-        footer_actions.grid(row=4, column=0, sticky="ew", padx=12, pady=(10, 12))
+        footer_actions.grid(row=4, column=0, sticky="ew", padx=12, pady=(8, 8))
         footer_actions.grid_columnconfigure(0, weight=1)
         footer_actions.grid_columnconfigure(1, weight=1)
-        ctk.CTkButton(footer_actions, text="Quick scan", height=30,
+        ctk.CTkButton(footer_actions, text="Quick scan", height=28,
                       corner_radius=9, fg_color=ACCENT,
                       hover_color=ACCENT_HOVER, text_color=ON_ACCENT,
                       font=font(10, "bold"),
                       command=lambda: self.start_scan("quick")).grid(
             row=0, column=0, sticky="ew", padx=(0, 4))
-        ctk.CTkButton(footer_actions, text="Update app", height=30,
+        ctk.CTkButton(footer_actions, text="Update app", height=28,
                       corner_radius=9, fg_color=SURFACE_ALT,
                       hover_color=SURFACE_HOVER, text_color=ACCENT_BRIGHT,
                       font=font(10, "bold"),
