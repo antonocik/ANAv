@@ -244,6 +244,9 @@ def create_tray(app) -> Optional[Any]:
     def toggle_realtime(icon=None, item=None) -> None:
         app.ui_call(lambda: app.set_shield("realtime", not app.shield_state("realtime")))
 
+    def check_updates(icon=None, item=None) -> None:
+        app.ui_call(app.check_app_update)
+
     def exit_app(icon=None, item=None) -> None:
         app.ui_call(app.shutdown)
 
@@ -251,6 +254,7 @@ def create_tray(app) -> Optional[Any]:
         pystray.MenuItem("Open dashboard", show_dashboard, default=True),
         pystray.MenuItem("Quick scan", quick_scan),
         pystray.MenuItem("Toggle real-time protection", toggle_realtime),
+        pystray.MenuItem("Check for updates", check_updates),
         pystray.Menu.SEPARATOR,
         pystray.MenuItem("Exit", exit_app),
     )

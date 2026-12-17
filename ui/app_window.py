@@ -9,6 +9,7 @@ import subprocess
 import sys
 import threading
 import tkinter as tk
+import webbrowser
 from pathlib import Path
 from tkinter import filedialog, messagebox
 from types import SimpleNamespace
@@ -17,6 +18,7 @@ from typing import Any, Callable, Dict, List, Optional
 import customtkinter as ctk
 
 import config
+from core.app_update import AppUpdater
 from core.clamav import ClamAVManager
 from core.cloud_lookup import CloudLookup
 from core.detector import Detector
@@ -169,6 +171,7 @@ class AntivirusApp(ctk.CTk):
         except Exception:
             LOGGER.debug("Log purge failed", exc_info=True)
         self.updater = SignatureUpdater(self.db, self.cfg)
+        self.app_updater = AppUpdater(self.cfg)
         imported = self.updater.import_bundled()
         if imported:
             LOGGER.info("Seeded %s bundled signatures", imported)
@@ -310,12 +313,22 @@ class AntivirusApp(ctk.CTk):
             footer, text="Administrator" if config.is_admin() else "Standard user",
             font=font(9), text_color=GREEN if config.is_admin() else AMBER, anchor="w")
         self.sidebar_admin.grid(row=3, column=0, sticky="w", padx=12)
-        ctk.CTkButton(footer, text="Quick scan", width=118, height=30,
+        footer_actions = ctk.CTkFrame(footer, fg_color="transparent")
+        footer_actions.grid(row=4, column=0, sticky="ew", padx=12, pady=(10, 12))
+        footer_actions.grid_columnconfigure(0, weight=1)
+        footer_actions.grid_columnconfigure(1, weight=1)
+        ctk.CTkButton(footer_actions, text="Quick scan", height=30,
                       corner_radius=9, fg_color=ACCENT,
                       hover_color=ACCENT_HOVER, text_color=ON_ACCENT,
                       font=font(10, "bold"),
                       command=lambda: self.start_scan("quick")).grid(
-            row=4, column=0, sticky="w", padx=12, pady=(10, 12))
+            row=0, column=0, sticky="ew", padx=(0, 4))
+        ctk.CTkButton(footer_actions, text="Update app", height=30,
+                      corner_radius=9, fg_color=SURFACE_ALT,
+                      hover_color=SURFACE_HOVER, text_color=ACCENT_BRIGHT,
+                      font=font(10, "bold"),
+                      command=self.check_app_update).grid(
+            row=0, column=1, sticky="ew", padx=(4, 0))
 
         self.page_container = ctk.CTkFrame(self, fg_color=BG, corner_radius=0)
         self.page_container.grid(row=0, column=1, sticky="nsew", padx=18, pady=18)
@@ -949,6 +962,96 @@ class AntivirusApp(ctk.CTk):
                 subprocess.Popen(["xdg-open", str(path)])
         except Exception as exc:
             self.toast("Open folder", str(exc), "error")
+
+    def open_url(self, url: str) -> None:
+        if not url:
+            return
+        try:
+            webbrowser.open(url, new=2)
+        except Exception as exc:
+            self.toast("Open link", str(exc), "error")
+
+    def _set_update_status(self, text: str, color: str = MUTED) -> None:
+        view = self.views.get("settings")
+        label = getattr(view, "app_update_status", None)
+        if label is None:
+            return
+        try:
+            label.configure(text=text, text_color=color)
+        except tk.TclError:
+            pass
+
+    def check_app_update(self) -> None:
+        self.toast("Application update",
+                   "Checking GitHub for the latest An AV release...", "info")
+        self._set_update_status("Checking GitHub releases...", AMBER)
+        self.run_background(
+            self.app_updater.check,
+            on_success=self._app_update_checked,
+            on_error=lambda exc: self.toast(
+                "Application update", f"Update check failed: {exc}", "error"))
+
+    def _app_update_checked(self, result: Dict[str, Any]) -> None:
+        if not result.get("ok"):
+            message = str(result.get("message", "Update check failed."))
+            self._set_update_status(message, RED)
+            self.toast("Application update", message, "error")
+            return
+        current = str(result.get("current", config.APP_VERSION))
+        if not result.get("available"):
+            message = f"An AV {current} is up to date."
+            self._set_update_status(message, GREEN)
+            self.toast("Application update", message, "success")
+            return
+
+        latest = str(result.get("latest", "new release"))
+        notes = str(result.get("notes") or "").strip()
+        if len(notes) > 600:
+            notes = notes[:600].rstrip() + "..."
+        can_install = bool(result.get("installer_url")) and config.IS_WINDOWS
+        lines = [f"An AV {latest} is available.", f"Installed version: {current}"]
+        if notes:
+            lines.extend(["", notes])
+        lines.extend(["", "Download and install the update now?" if can_install
+                      else "Open the release page?"])
+        self._set_update_status(f"An AV {latest} is available.", AMBER)
+        if messagebox.askyesno("Application update", "\n".join(lines)):
+            if can_install:
+                self.download_app_update(result)
+            else:
+                self.open_url(self.app_updater.release_page(result))
+
+    def download_app_update(self, info: Dict[str, Any]) -> None:
+        self.toast("Application update",
+                   "Downloading and verifying the installer...", "info")
+        self._set_update_status("Downloading installer...", AMBER)
+        self.run_background(
+            lambda: self.app_updater.download_installer(info),
+            on_success=self._app_update_downloaded,
+            on_error=lambda exc: self.toast(
+                "Application update", f"Download failed: {exc}", "error"))
+
+    def _app_update_downloaded(self, result: Dict[str, Any]) -> None:
+        if not result.get("ok"):
+            message = str(result.get("message", "Download failed."))
+            self._set_update_status(message, RED)
+            self.toast("Application update", message, "error")
+            return
+        path = str(result.get("path") or "")
+        digest = str(result.get("sha256") or "")
+        self._set_update_status("Installer downloaded and verified.", GREEN)
+        self.toast("Application update",
+                   "Installer downloaded and SHA-256 verified.", "success")
+        if not messagebox.askyesno(
+                "Application update",
+                f"Installer downloaded and verified.\n\n{path}\n\n"
+                "Launch the installer now? Close An AV when the setup wizard asks."):
+            return
+        ok, message = self.app_updater.launch_installer(path, expected_sha256=digest)
+        self.toast("Application update", message, "success" if ok else "error")
+        if ok:
+            self._set_update_status("Installer launched. Finish setup, then restart An AV.",
+                                    GREEN)
 
     def restart_as_admin(self) -> None:
         if not config.IS_WINDOWS:

@@ -18,6 +18,7 @@ from pathlib import Path
 import pytest
 
 from config import ConfigManager
+from core.app_update import AppUpdater, _safe_filename, _trusted_download_url, version_key
 from core.clamav import ClamAVManager
 from core.detector import DetectionResult, Detector
 from core.network_monitor import NetworkMonitor
@@ -698,3 +699,47 @@ def test_clamav_cvd_import_and_status(db: DatabaseManager, cfg: ConfigManager,
     removed = manager.purge_imported()
     assert removed == 2
     assert db.signature_count("clamav") == 0
+
+
+def test_app_update_version_and_asset_selection(cfg: ConfigManager,
+                                                monkeypatch) -> None:
+    assert version_key("v1.0.4") == (1, 0, 4)
+    assert version_key("1.0.10") > version_key("1.0.9")
+    assert _safe_filename("../../AnAV-Setup-1.0.5.exe") == "AnAV-Setup-1.0.5.exe"
+    assert _trusted_download_url("https://github.com/antonocik/ANAv/releases")
+    assert not _trusted_download_url("http://github.com/antonocik/ANAv/releases")
+    assert not _trusted_download_url("https://example.com/AnAV-Setup.exe")
+
+    releases = [{
+        "tag_name": "v1.0.5",
+        "draft": False,
+        "prerelease": False,
+        "html_url": "https://github.com/antonocik/ANAv/releases/tag/v1.0.5",
+        "published_at": "2026-12-17T00:00:00Z",
+        "body": "Security fixes",
+        "assets": [
+            {"name": "AnAV-Setup-1.0.5.exe",
+             "browser_download_url": "https://github.com/antonocik/ANAv/releases/download/v1.0.5/AnAV-Setup-1.0.5.exe",
+             "size": 1024, "digest": "sha256:" + "a" * 64},
+            {"name": "SHA256SUMS.txt",
+             "browser_download_url": "https://github.com/antonocik/ANAv/releases/download/v1.0.5/SHA256SUMS.txt",
+             "size": 100},
+        ],
+    }]
+
+    class FakeResponse:
+        url = "https://api.github.com/repos/antonocik/ANAv/releases"
+
+        def raise_for_status(self) -> None:
+            return None
+
+        def json(self):
+            return releases
+
+    monkeypatch.setattr("requests.get", lambda *args, **kwargs: FakeResponse())
+    result = AppUpdater(cfg).check()
+    assert result["ok"] is True
+    assert result["available"] is True
+    assert result["latest"] == "v1.0.5"
+    assert result["installer_name"] == "AnAV-Setup-1.0.5.exe"
+    assert result["installer_sha256"] == "a" * 64

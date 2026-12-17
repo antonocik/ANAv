@@ -153,6 +153,7 @@ python=C:\path\to\Python\pythonw.exe
 | Network and IP blacklist | Network | `core/network_monitor.py` |
 | Scheduled scans and updates | Settings | `core/scheduler.py` |
 | ClamAV database update/import | Settings / Database (new) | `core/clamav.py` |
+| Application update check | Settings | `core/app_update.py` |
 | File shredder and junk cleaner | Tools | `core/tools.py` |
 | Detection history | Logs | `database/db_manager.py` |
 | Tray icon, toast, Allow/Block | All pages | VB6 modules |
@@ -164,6 +165,7 @@ the same endpoints are available to a VB6 screen if you add one:
 
 ```text
 GET  /api/clamav.txt            ClamAV engine, database files, imported count
+GET  /api/app/update/check      latest GitHub release + installer metadata
 POST /api/update/signatures     refresh local JSON signatures
 POST /api/update/yara           refresh YARA rules
 POST /api/update/clamav         start freshclam or CVD download in background
@@ -218,6 +220,13 @@ client shows a critical alert. Do not test against real malicious addresses.
 After an EICAR detection, select the row in **Quarantine** and use **Restore
 selected**. The engine verifies the SHA-256 before writing the file back. Then
 rescan and use **Delete permanently** to test the overwrite path.
+
+### Application update
+
+Open **Settings > Application update** and click **Check app update**. The
+bridge compares the installed version with the latest GitHub release and shows
+the available version. On Windows, the Python UI can download and verify the
+installer; the VB6 client opens the release page for the manual installer.
 
 ### Shredder and cleaner
 

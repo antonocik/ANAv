@@ -124,6 +124,12 @@ class DashboardView(BaseView):
                       font=font(11, "bold"),
                       command=lambda: self.app.show_view("database")).grid(
             row=0, column=1)
+        ctk.CTkButton(hero_actions, text="Update app", width=112, height=34,
+                      corner_radius=9, fg_color=SURFACE_ALT,
+                      hover_color=SURFACE_HOVER, text_color=ACCENT_BRIGHT,
+                      font=font(11, "bold"),
+                      command=self.app.check_app_update).grid(
+            row=0, column=2, padx=(8, 0))
 
         self.hero_water = WaterRibbon(hero, height=40, background=SURFACE)
         self.hero_water.grid(row=3, column=0, columnspan=4, sticky="ew",
@@ -1801,6 +1807,32 @@ class SettingsView(BaseView):
                           height=30, fg_color=SURFACE_ALT, hover_color=SURFACE_HOVER,
                           text_color=TEXT, font=font(11),
                           command=self.app.restart_as_admin).grid(row=0, column=1)
+
+        app_update = Card(scroll, "Application updates",
+                          "Check GitHub for a newer An AV release")
+        app_update.grid(row=8, column=0, sticky="ew", pady=(14, 0))
+        app_update.body.grid_columnconfigure(0, weight=1)
+        ctk.CTkLabel(app_update.body, text=f"Installed version {config.APP_VERSION}",
+                     font=font(11, "bold"), text_color=TEXT, anchor="w").grid(
+            row=0, column=0, sticky="w")
+        self.app_update_status = ctk.CTkLabel(
+            app_update.body,
+            text="Check for updates to see the latest release.",
+            font=font(10), text_color=MUTED, anchor="w", justify="left",
+            wraplength=820)
+        self.app_update_status.grid(row=1, column=0, sticky="w", pady=(4, 0))
+        update_actions = ctk.CTkFrame(app_update.body, fg_color="transparent")
+        update_actions.grid(row=2, column=0, sticky="w", pady=(10, 0))
+        ctk.CTkButton(update_actions, text="Check for updates", width=170, height=32,
+                      fg_color=ACCENT, hover_color=ACCENT_HOVER,
+                      font=font(11, "bold"),
+                      command=self.app.check_app_update).grid(
+                          row=0, column=0, padx=(0, 8))
+        ctk.CTkButton(update_actions, text="Open releases", width=140, height=32,
+                      fg_color=SURFACE_ALT, hover_color=SURFACE_HOVER,
+                      text_color=TEXT, font=font(11),
+                      command=lambda: self.app.open_url(
+                          self.app.app_updater.release_page())).grid(row=0, column=1)
 
     def _save_vt(self) -> None:
         key = self.vt_key.get().strip()

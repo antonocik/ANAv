@@ -76,6 +76,7 @@ VirusTotal hash lookup, shredder, dan cleaner berjalan di dalam APK.
 | Scanning Engine | Quick, Full, Custom, dan Boot (logon-time) scan; multi-thread; progress, ETA, pause/resume/stop |
 | Deteksi multi-layer | SHA-256/MD5/SHA1 signature, YARA, heuristik nama file, ekstensi ganda, mismatch ekstensi/isi, entropi, analisis PE (import berbahaya, section W+X, packer, entry point), pola script, LNK, autorun |
 | Database & Updates | Halaman khusus untuk update signature JSON, YARA, dan database ClamAV; status engine, sumber signature, ukuran DB, dan pemeliharaan SQLite |
+| Application Update | Tombol **Update app** di sidebar, Settings, dan tray; cek GitHub Releases, bandingkan versi, unduh installer Windows, verifikasi SHA-256 dari `SHA256SUMS.txt`, lalu jalankan installer |
 | ClamAV Intelligence | Dukungan `freshclam`/`clamscan` bila terpasang, atau unduh `main.cvd`/`daily.cvd` resmi via HTTPS lalu impor hash MD5/SHA1 ke SQLite; impor CVD/CLD lokal dan purge hash |
 | UI baru + ikon | Tema aqua-glass terang, efek air animasi, sidebar rail, hero status perlindungan, kartu statistik, ikon aplikasi PNG/ICO untuk window, tray, EXE, dan installer |
 | Real-time & Download Guard | watchdog pada Downloads, Desktop, Documents, Temp, Startup, dan folder kustom |
@@ -115,7 +116,8 @@ ANAv/
 │   ├── scheduler.py         # Penjadwalan scan & update
 │   ├── tools.py             # Shredder & junk cleaner
 │   ├── quarantine.py        # Enkripsi, restore, delete
-│   └── updater.py           # Update signature/YARA dari file atau URL
+│   ├── updater.py           # Update signature/YARA dari file atau URL
+│   └── app_update.py        # Cek release GitHub + unduh installer terverifikasi
 ├── database/
 │   └── db_manager.py        # SQLite: signature, cache, log, karantina, jadwal, whitelist
 ├── ui/
@@ -135,11 +137,12 @@ ANAv/
 │   └── rules.yar            # Aturan YARA
 ├── vb6_frontend/            # Klien native VB6 (opsional)
 └── tests/
-    └── test_core.py         # 43 tes fungsional
+    └── test_core.py         # 44 tes fungsional
 ```
 
-Catatan: `core/updater.py` ditambahkan agar logika update signature/YARA tidak
-tercampur ke UI atau database.
+Catatan: `core/updater.py` menangani update signature/YARA, sedangkan
+`core/app_update.py` menangani update aplikasi (release GitHub dan installer).
+Keduanya dipisahkan agar logika update tidak tercampur ke UI atau database.
 
 ---
 
@@ -582,6 +585,33 @@ repository secrets `WINDOWS_SIGNING_PFX_BASE64` dan
 `WINDOWS_SIGNING_PFX_PASSWORD` tersedia. Tanpa certificate, EXE tetap memiliki
 metadata publisher, tetapi UAC/SmartScreen dapat menampilkan
 `Unknown publisher` karena binary belum ditandatangani.
+
+### Update aplikasi dari UI
+
+Tombol **Update app** tersedia di footer sidebar, halaman **Settings >
+Application updates**, dan menu tray **Check for updates**. Alurnya:
+
+1. Ambil release terbaru dari GitHub Releases API.
+2. Bandingkan tag versi dengan `config.APP_VERSION`.
+3. Jika ada versi Windows yang lebih baru, tawarkan unduh installer.
+4. Unduh hanya melalui HTTPS GitHub, lalu cocokkan SHA-256 dengan asset
+   `SHA256SUMS.txt` sebelum installer dijalankan.
+5. Di Linux/macOS, tombol membuka halaman release karena installer Windows
+   tidak dapat dijalankan.
+
+Pengaturan opsional ada di `config.json`:
+
+```json
+"update": {
+  "repository": "antonocik/ANAv",
+  "allow_prerelease": false,
+  "timeout_seconds": 15
+}
+```
+
+Endpoint bridge untuk front-end VB6: `GET /api/app/update/check` (token
+`X-AV-Token` wajib). Respons berisi `ok`, `current`, `latest`, `available`,
+`release_url`, dan `installer_url`.
 
 ### Performa Windows (1.0.4)
 

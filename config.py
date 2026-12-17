@@ -241,6 +241,11 @@ DEFAULT_CONFIG: Dict[str, Any] = {
         "yara_update_url": "",
         "signature_update_hours": 24,
     },
+    "update": {
+        "repository": "antonocik/ANAv",
+        "allow_prerelease": False,
+        "timeout_seconds": 15,
+    },
     "logging": {
         "level": "INFO",
         "max_log_mb": 5,

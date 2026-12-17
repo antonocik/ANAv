@@ -21,6 +21,7 @@ from typing import Any, Dict, Iterable, List, Optional, Tuple
 from urllib.parse import parse_qs, urlparse
 
 import config
+from core.app_update import AppUpdater
 from core.clamav import ClamAVManager
 from core.network_monitor import NetworkMonitor
 from core.persistence_guard import HostsShield, PersistenceGuard
@@ -126,6 +127,7 @@ class BridgeService:
 
         (self.db, self.updater, self.cloud, self.detector,
          self.quarantine, self.scanner) = build_engines()
+        self.app_updater = AppUpdater(self.cfg)
         self.clamav = ClamAVManager(self.db, self.cfg, detector=self.detector)
         try:
             self.db.purge_old_logs(int(self.cfg.get("logging.keep_days", 60)))
@@ -809,6 +811,8 @@ class BridgeHandler(BaseHTTPRequestHandler):
         try:
             if path == "/api/ping.txt":
                 self._send(f"ok=1\nversion={config.APP_VERSION}\npid={os.getpid()}\n")
+            elif path == "/api/app/update/check":
+                self._send(flatten(service.app_updater.check()))
             elif path == "/api/status.txt":
                 self._send(flatten(service.status()))
             elif path == "/api/settings.txt":

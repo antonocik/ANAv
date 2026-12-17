@@ -32,6 +32,9 @@ Private Type OPENFILENAME
 End Type
 
 Private Declare Function GetOpenFileNameA Lib "comdlg32.dll" (ByRef lpOpenFileName As OPENFILENAME) As Long
+Private Declare Function ShellExecuteA Lib "shell32.dll" (ByVal hwnd As Long, _
+    ByVal lpOperation As String, ByVal lpFile As String, ByVal lpParameters As String, _
+    ByVal lpDirectory As String, ByVal nShowCmd As Long) As Long
 
 Public Function PickFile(ByVal title As String, ByVal initialDir As String) As String
     Dim dialog As OPENFILENAME
@@ -56,6 +59,12 @@ Public Function PickFile(ByVal title As String, ByVal initialDir As String) As S
         If position = 0 Then position = Len(dialog.lpstrFile) + 1
         PickFile = Left$(dialog.lpstrFile, position - 1)
     End If
+End Function
+
+Public Function OpenUrl(ByVal url As String) As Boolean
+    On Error Resume Next
+    If Len(url) = 0 Then Exit Function
+    OpenUrl = (ShellExecuteA(frmMain.hWnd, "open", url, vbNullString, vbNullString, 1) > 32)
 End Function
 
 Public Function PickFolder(ByVal title As String) As String

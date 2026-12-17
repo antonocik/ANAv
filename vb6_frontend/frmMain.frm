@@ -89,6 +89,7 @@ Private lblLogsStatus As Label
 Private lblSettingsStatus As Label
 Private lblSchedulesStatus As Label
 Private lblWhitelistStatus As Label
+Private lblAppUpdateStatus As Label
 Private txtVtKey As TextBox
 Private chkVt As CheckBox
 Private txtThreads As TextBox
@@ -331,6 +332,8 @@ Public Sub DispatchButton(ByVal key As String)
             UpdateSignatures
         Case "settings_update_yara"
             UpdateYara
+        Case "settings_app_update"
+            CheckAppUpdate
         Case "schedule_add"
             AddSchedule
         Case "schedule_delete"
@@ -795,6 +798,12 @@ Private Sub BuildSettings()
     Set chkStartMin = AddCheck(card, "chkStartMin", "Start minimised", 3000, 470, 2000, 300)
     Set button = AddButton(card, "cmdSettingsSave", "Save all settings", 3600, 780, 1900, 380, COL_ACCENT, COL_TEXT, True)
     RegisterButton "settings_save", button
+    Set card = AddFrame(pgSettings, "fraAppUpdate", 6000, 7750, 5800, 900, COL_SURFACE)
+    AddLabel card, "lblAppUpdateTitle", "Application update", 180, 100, 5400, 260, 12, True, COL_TEXT
+    AddLabel card, "lblAppUpdateVersion", "Installed version " & APP_VERSION, 180, 330, 2600, 240, 9, False, COL_MUTED
+    Set button = AddButton(card, "cmdAppUpdate", "Check app update", 180, 560, 1800, 300, COL_SURFACE_ALT, COL_TEXT, False)
+    RegisterButton "settings_app_update", button
+    Set lblAppUpdateStatus = AddLabel(card, "lblAppUpdateStatus", "", 2100, 590, 3400, 260, 8, False, COL_MUTED)
 End Sub
 
 Private Sub tmrStartup_Timer()
@@ -1472,6 +1481,37 @@ Private Sub UpdateYara()
     Screen.MousePointer = vbDefault
     ShowToast "YARA", ApiMessage(response), IIf(ApiOk(response), "success", "error")
     LoadStatus
+End Sub
+
+Private Sub CheckAppUpdate()
+    Dim response As String
+    Dim latest As String
+    Dim releaseUrl As String
+    Screen.MousePointer = vbHourglass
+    lblAppUpdateStatus.Caption = "Checking GitHub..."
+    response = HttpGet("/api/app/update/check", 25000)
+    Screen.MousePointer = vbDefault
+    If Not ApiOk(response) Then
+        lblAppUpdateStatus.Caption = ApiMessage(response)
+        ShowToast "Application update", ApiMessage(response), "error"
+        Exit Sub
+    End If
+    latest = GetValue(response, "latest")
+    If GetValue(response, "available") = "1" Then
+        releaseUrl = GetValue(response, "release_url")
+        lblAppUpdateStatus.Caption = "Version " & latest & " is available."
+        If MsgBox("An AV " & latest & " is available." & vbCrLf & vbCrLf & _
+                  "Open the release page to download the installer?", _
+                  vbQuestion + vbYesNo, "Application update") = vbYes Then
+            If Not OpenUrl(releaseUrl) Then
+                ShowToast "Application update", "Could not open the release page.", "error"
+            End If
+        End If
+    Else
+        lblAppUpdateStatus.Caption = "An AV is up to date."
+        ShowToast "Application update", _
+                  "An AV " & GetValue(response, "current") & " is up to date.", "success"
+    End If
 End Sub
 
 Private Sub AddSchedule()
