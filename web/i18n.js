@@ -84,7 +84,7 @@
     "An AV is an educational and operational layer, not a kernel-mode replacement for a commercial antivirus. It does not claim 100% detection. Use it alongside OS updates, backups and a commercial AV where policy requires one.": "An AV adalah lapisan edukasional dan operasional, bukan pengganti antivirus komersial berbasis kernel-mode. An AV tidak mengklaim deteksi 100%. Gunakan bersama pembaruan OS, backup, dan antivirus komersial jika kebijakan mewajibkannya.",
     "Product / desktop client": "Produk / klien desktop",
     "Inside the desktop app.": "Di dalam aplikasi desktop.",
-    "6 real captures · v1.0.6.1": "6 tangkapan asli · v1.0.6.1",
+    "6 real captures · v1.0.7": "6 tangkapan asli · v1.0.7",
     "Open gallery": "Buka galeri",
     "Captured from the CustomTkinter client with all seven shields active. Click any frame to open the full-resolution image.": "Diambil dari klien CustomTkinter dengan ketujuh perisai aktif. Klik bingkai mana pun untuk membuka gambar resolusi penuh.",
     "An AV dashboard showing Fully protected status, threat counters and quick actions": "Dasbor An AV yang menampilkan status Fully protected, penghitung ancaman, dan aksi cepat",
