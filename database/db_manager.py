@@ -162,6 +162,8 @@ class DatabaseManager:
         self._write_lock = threading.RLock()
         self._connections: set = set()
         self._connections_lock = threading.Lock()
+        self._cache: Dict[tuple, tuple[float, Any]] = {}
+        self._cache_lock = threading.Lock()
         self._init_schema()
 
     # ------------------------------------------------------------------
@@ -219,11 +221,31 @@ class DatabaseManager:
             conn = self._connect()
             cur = conn.execute(sql, tuple(params))
             conn.commit()
-            return cur
+        self._invalidate_cache()
+        return cur
 
     def _query(self, sql: str, params: Iterable[Any] = ()) -> List[sqlite3.Row]:
         conn = self._connect()
         return conn.execute(sql, tuple(params)).fetchall()
+
+    def _cached(self, key: tuple, ttl: float, producer):
+        now = time.monotonic()
+        with self._cache_lock:
+            item = self._cache.get(key)
+            if item is not None and now - item[0] <= ttl:
+                return item[1]
+        value = producer()
+        with self._cache_lock:
+            self._cache[key] = (time.monotonic(), value)
+        return value
+
+    def _invalidate_cache(self, prefix: Optional[str] = None) -> None:
+        with self._cache_lock:
+            if prefix is None:
+                self._cache.clear()
+            else:
+                for key in [item for item in self._cache if str(item[0]).startswith(prefix)]:
+                    self._cache.pop(key, None)
 
     # ------------------------------------------------------------------
     # Signatures
@@ -269,6 +291,7 @@ class DatabaseManager:
                 conn.rollback()
                 LOGGER.error("add_signatures failed: %s", exc)
                 return 0
+        self._invalidate_cache()
         return count
 
     def import_clamav_hashes(self, entries: Iterable[Dict[str, Any]],
@@ -314,6 +337,7 @@ class DatabaseManager:
                 conn.rollback()
                 LOGGER.error("ClamAV signature import failed: %s", exc)
                 return 0
+        self._invalidate_cache()
         return accepted
 
     def lookup_signature(self, file_hash: str) -> Optional[Dict[str, Any]]:
@@ -322,12 +346,28 @@ class DatabaseManager:
         return dict(rows[0]) if rows else None
 
     def signature_count(self, source: Optional[str] = None) -> int:
-        if source:
-            rows = self._query("SELECT COUNT(*) AS c FROM signatures WHERE source=?",
-                               (source,))
-        else:
-            rows = self._query("SELECT COUNT(*) AS c FROM signatures")
-        return int(rows[0]["c"]) if rows else 0
+        def query() -> int:
+            if source:
+                rows = self._query("SELECT COUNT(*) AS c FROM signatures WHERE source=?",
+                                   (source,))
+            else:
+                rows = self._query("SELECT COUNT(*) AS c FROM signatures")
+            return int(rows[0]["c"]) if rows else 0
+
+        return int(self._cached(("signature_count", source or "*"), 10.0, query))
+
+    def signature_sources(self) -> List[Dict[str, Any]]:
+        def query() -> List[Dict[str, Any]]:
+            rows = self._query(
+                "SELECT source, COUNT(*) AS count FROM signatures GROUP BY source "
+                "ORDER BY count DESC")
+            return [dict(row) for row in rows]
+
+        return [dict(item) for item in self._cached(("signature_sources",), 10.0, query)]
+
+    def delete_signatures_by_source(self, source: str) -> int:
+        cur = self._execute("DELETE FROM signatures WHERE source=?", (source,))
+        return int(cur.rowcount or 0)
 
     def signature_sources(self) -> List[Dict[str, Any]]:
         rows = self._query(
@@ -482,16 +522,20 @@ class DatabaseManager:
         return result
 
     def detection_stats(self) -> Dict[str, int]:
-        stats = {"total": 0, "malicious": 0, "suspicious": 0, "clean": 0, "today": 0}
-        for row in self._query("SELECT verdict, COUNT(*) AS c FROM detections GROUP BY verdict"):
-            key = str(row["verdict"]).lower()
-            stats[key] = int(row["c"])
-            stats["total"] += int(row["c"])
-        today = datetime.now(timezone.utc).date().isoformat()
-        rows = self._query("SELECT COUNT(*) AS c FROM detections WHERE ts LIKE ?",
-                           (f"{today}%",))
-        stats["today"] = int(rows[0]["c"]) if rows else 0
-        return stats
+        def query() -> Dict[str, int]:
+            stats = {"total": 0, "malicious": 0, "suspicious": 0, "clean": 0, "today": 0}
+            for row in self._query(
+                    "SELECT verdict, COUNT(*) AS c FROM detections GROUP BY verdict"):
+                key = str(row["verdict"]).lower()
+                stats[key] = int(row["c"])
+                stats["total"] += int(row["c"])
+            today = datetime.now(timezone.utc).date().isoformat()
+            rows = self._query("SELECT COUNT(*) AS c FROM detections WHERE ts LIKE ?",
+                               (f"{today}%",))
+            stats["today"] = int(rows[0]["c"]) if rows else 0
+            return stats
+
+        return dict(self._cached(("detection_stats",), 3.0, query))
 
     def clear_detections(self) -> None:
         self._execute("DELETE FROM detections")
@@ -537,8 +581,12 @@ class DatabaseManager:
         self._execute("DELETE FROM quarantine WHERE id=?", (entry_id,))
 
     def quarantine_count(self) -> int:
-        rows = self._query("SELECT COUNT(*) AS c FROM quarantine WHERE restored_at IS NULL")
-        return int(rows[0]["c"]) if rows else 0
+        def query() -> int:
+            rows = self._query(
+                "SELECT COUNT(*) AS c FROM quarantine WHERE restored_at IS NULL")
+            return int(rows[0]["c"]) if rows else 0
+
+        return int(self._cached(("quarantine_count",), 3.0, query))
 
     # ------------------------------------------------------------------
     # Schedules

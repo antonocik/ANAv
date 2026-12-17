@@ -17,6 +17,20 @@ VirusTotal API v3.
 
 ---
 
+## An AV untuk Android (native APK)
+
+Versi Android adalah antivirus native, bukan WebView. Mesin hash SHA-256, heuristik file, analisis APK/DEX, signature
+JSON/ClamAV, karantina AES-GCM, real-time guard, scan media/USB, scan terjadwal,
+VirusTotal hash lookup, shredder, dan cleaner berjalan di dalam APK.
+
+- Kode dan panduan build: [`android/README.md`](android/README.md)
+- APK rilis: aset `AnAV-1.1.0-android.apk` pada halaman Releases
+- Pengujian aman: gunakan file EICAR, bukan malware nyata
+- Batasan: Android tidak memberi akses registry, hosts, webcam, atau kill proses
+  aplikasi lain; fitur yang tidak mungkin tidak ditampilkan sebagai tombol palsu
+
+---
+
 ## 1. Fitur
 
 | Modul | Kemampuan |
@@ -26,7 +40,7 @@ VirusTotal API v3.
 | Deteksi multi-layer | SHA-256/MD5/SHA1 signature, YARA, heuristik nama file, ekstensi ganda, mismatch ekstensi/isi, entropi, analisis PE (import berbahaya, section W+X, packer, entry point), pola script, LNK, autorun |
 | Database & Updates | Halaman khusus untuk update signature JSON, YARA, dan database ClamAV; status engine, sumber signature, ukuran DB, dan pemeliharaan SQLite |
 | ClamAV Intelligence | Dukungan `freshclam`/`clamscan` bila terpasang, atau unduh `main.cvd`/`daily.cvd` resmi via HTTPS lalu impor hash MD5/SHA1 ke SQLite; impor CVD/CLD lokal dan purge hash |
-| UI baru + ikon | Tema emerald/obsidian, sidebar rail, hero status perlindungan, kartu statistik, ikon aplikasi PNG/ICO untuk window, tray, EXE, dan installer |
+| UI baru + ikon | Tema aqua-glass terang, efek air animasi, sidebar rail, hero status perlindungan, kartu statistik, ikon aplikasi PNG/ICO untuk window, tray, EXE, dan installer |
 | Real-time & Download Guard | watchdog pada Downloads, Desktop, Documents, Temp, Startup, dan folder kustom |
 | Quarantine | Container terenkripsi (XOR keystream + HMAC-SHA256), restore terverifikasi, hapus permanen |
 | VirusTotal | Hash lookup API v3, cache SQLite, rate limiting, upload opsional (opt-in) |
@@ -70,7 +84,7 @@ ANAv/
 ├── ui/
 │   ├── app_window.py        # Window utama, sidebar rail, tray, alert routing, ikon
 │   ├── views.py             # Dashboard, Scan, Quarantine, Shields, Network, Database, Tools, Logs, Settings
-│   └── components.py        # Kartu, tabel, toggle, progress bar, tema emerald
+│   └── components.py        # Kartu kaca, tabel, toggle, progress bar air, tema aqua-glass
 ├── assets/
 │   ├── anav.png             # Ikon aplikasi 512x512
 │   └── anav.ico             # Ikon Windows multi-resolusi
@@ -429,6 +443,8 @@ dipakai dilewati.
 | Fitur registry/hosts ditolak | Jalankan **Run as Administrator** / `sudo` |
 | Network hanya menampilkan proses sendiri | Jalankan sebagai Administrator/root |
 | Scan terasa lambat | Turunkan `scan.worker_threads`, tambahkan exclusion, atau nonaktifkan deep scan sementara |
+| Jendela Windows sering “Not Responding” | Versi 1.0.4 memindahkan start shield, scan, dan update ke worker thread. Jika masih terjadi, tutup aplikasi lain yang berat, lalu pastikan `ui.refresh_interval_ms` minimal 3000 dan `scan.worker_threads` tidak lebih dari jumlah core CPU |
+| Aplikasi terasa berat saat idle | Nonaktifkan shield yang tidak dipakai (mis. Network atau Privacy) dari Dashboard; polling network minimal 8 detik dan privacy minimal 5 detik |
 | False positive | Tambahkan file ke whitelist di **Settings → Whitelist** |
 
 ---
@@ -455,7 +471,9 @@ import config
 config.CONFIG.update({"shields": {"realtime": False}, "scheduler": {"enabled": False}})
 from ui.app_window import AntivirusApp
 app = AntivirusApp(); app.update()
-for name in app.views: app.show_view(name); app.update()
+for name in ("scan", "quarantine", "shields", "network", "database",
+             "tools", "logs", "settings", "dashboard"):
+    app.show_view(name); app.update()
 app.shutdown(); print("GUI OK")
 PY
 ```
@@ -488,9 +506,31 @@ choco install innosetup -y
 "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" installer\AnAV.iss
 ```
 
-Installer per-user dibuat di `dist-installer\AnAV-Setup-1.0.3.exe` dengan
+Installer per-user dibuat di `dist-installer\AnAV-Setup-1.0.4.exe` dengan
 shortcut Start Menu, opsi shortcut Desktop, dan opsi start dengan Windows.
 Jalankan dari folder yang memiliki akses tulis ke `%APPDATA%\AnAV`.
+
+### Performa Windows (1.0.4)
+
+Perbaikan agar UI tidak sering “Not Responding” dan lebih ringan:
+
+- Dashboard dibangun lebih dulu; halaman lain dibuat saat pertama dibuka
+  (lazy loading), bukan seluruh Treeview sekaligus saat startup.
+- Start/stop shield berjalan di worker thread. Switch langsung berubah, lalu
+  status dikonfirmasi lewat toast.
+- Scan berjalan di thread pool; hasil dikirim ke UI lewat queue dan
+  dikoalesensikan agar ribuan file tidak membanjiri Tk.
+- Query statistik SQLite (signature, deteksi, karantina) memakai cache singkat
+  dan otomatis invalid saat ada write.
+- Network monitor memakai cache nama proses; tabel koneksi diperbarui tiap
+  8 detik, bukan tiap tick.
+- Polling shield diperlambat: network minimal 8 detik, privacy 10 detik,
+  persistence 10 detik, hosts 5 detik, USB 5 detik.
+- Bridge VB6 membuka listener HTTP lebih dulu, lalu menyalakan shield di
+  background; klien VB6 memakai polling bergantian dengan timeout 2 detik.
+- Scan junk di bridge berjalan di background. Halaman Tools tidak lagi
+  menunggu 60 detik dengan jendela “Not Responding”; hasil muncul saat poll
+  berikutnya.
 
 ### Database ClamAV
 

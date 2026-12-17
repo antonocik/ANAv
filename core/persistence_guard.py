@@ -110,7 +110,7 @@ class PersistenceGuard:
         self._emit("persistence_stopped", message="Startup monitoring stopped")
 
     def _poll_loop(self) -> None:
-        interval = 5.0
+        interval = 10.0
         while not self._stop_event.wait(interval):
             try:
                 self.check_once()
@@ -325,6 +325,8 @@ class HostsShield:
         self._hosts_path = config.get_hosts_path()
         self._baseline_path = config.HOSTS_BASELINE_FILE
         self._lock = threading.RLock()
+        self._status_cache: Optional[Dict[str, Any]] = None
+        self._status_cache_time = 0.0
         self.last_alert: Optional[Dict[str, Any]] = None
 
     @property
@@ -369,7 +371,7 @@ class HostsShield:
         self._emit("hosts_stopped", message="Hosts file protection stopped")
 
     def _poll_loop(self) -> None:
-        while not self._stop_event.wait(3.0):
+        while not self._stop_event.wait(5.0):
             try:
                 self.check_once()
             except Exception:
@@ -492,13 +494,21 @@ class HostsShield:
             return False, f"Could not update baseline: {exc}"
 
     def status(self) -> Dict[str, Any]:
-        return {
+        now = time.monotonic()
+        with self._lock:
+            if self._status_cache is not None and now - self._status_cache_time < 2.0:
+                return dict(self._status_cache)
+        result = {
             "running": self._running,
             "available": self.available,
             "path": str(self._hosts_path) if self._hosts_path else "",
             "findings": self.analyse() if self.available else [],
             "last_alert": self.last_alert,
         }
+        with self._lock:
+            self._status_cache = dict(result)
+            self._status_cache_time = time.monotonic()
+        return result
 
     def _emit(self, event_type: str, **kwargs: Any) -> None:
         payload = {"type": event_type}

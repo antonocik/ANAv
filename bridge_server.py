@@ -116,6 +116,13 @@ class BridgeService:
         self._progress: Dict[str, Any] = {}
         self._startup_pending: Dict[str, Dict[str, Any]] = {}
         self._stopped = False
+        self._status_cache: Optional[Dict[str, Any]] = None
+        self._status_cache_time = 0.0
+        self._startup_thread: Optional[threading.Thread] = None
+        self._junk_lock = threading.Lock()
+        self._junk_scanning = False
+        self._junk_items: Optional[List[Dict[str, Any]]] = None
+        self._junk_error = ""
 
         (self.db, self.updater, self.cloud, self.detector,
          self.quarantine, self.scanner) = build_engines()
@@ -162,12 +169,20 @@ class BridgeService:
         self.scanner.on_finished = self._on_finished
 
         if start_shields:
-            self._start_configured_shields()
+            # The HTTP listener must become available immediately. Starting
+            # seven Windows probes first made the VB6 client sit in a blocking
+            # ping and look unresponsive during engine startup.
+            self._startup_thread = threading.Thread(
+                target=self._start_configured_shields,
+                name="BridgeShieldStartup", daemon=True)
+            self._startup_thread.start()
         if start_scheduler:
             self.scheduler.start()
 
     def _start_configured_shields(self) -> None:
         for name, (cfg_key, label) in SHIELD_DEFINITIONS.items():
+            if self._stopped:
+                return
             if not self.cfg.get(cfg_key, False):
                 continue
             try:
@@ -184,6 +199,9 @@ class BridgeService:
             if self._stopped:
                 return
             self._stopped = True
+        startup, self._startup_thread = self._startup_thread, None
+        if startup is not None and startup is not threading.current_thread():
+            startup.join(timeout=3)
         for component in (self.scanner, self.scheduler, self.realtime,
                           self.usb_guard, self.ransomware, self.persistence,
                           self.hosts_shield, self.privacy, self.network):
@@ -326,6 +344,10 @@ class BridgeService:
             return [event for event in self._events if event["id"] > since]
 
     def status(self) -> Dict[str, Any]:
+        now = time.monotonic()
+        with self._lock:
+            if self._status_cache is not None and now - self._status_cache_time < 1.5:
+                return dict(self._status_cache)
         progress = self.scanner.current_progress
         stats = self.db.detection_stats()
         last_scan = self.db.last_scan() or {}
@@ -338,7 +360,7 @@ class BridgeService:
         clamav_status = self.clamav.status()
         with self._lock:
             event_last = self._next_event_id - 1
-        return {
+        result = {
             "ok": True,
             "version": config.APP_VERSION,
             "platform": "Windows" if config.IS_WINDOWS else os.name,
@@ -395,6 +417,10 @@ class BridgeService:
             "db_path": str(config.DB_FILE),
             "quarantine_dir": str(config.QUARANTINE_DIR),
         }
+        with self._lock:
+            self._status_cache = dict(result)
+            self._status_cache_time = time.monotonic()
+        return result
 
     def settings(self) -> Dict[str, Any]:
         key = self.cloud.api_key
@@ -514,11 +540,42 @@ class BridgeService:
         result = self.tools.shredder.shred_file(path, passes)
         return bool(result.get("ok")), str(result.get("message", ""))
 
-    def junk_scan(self) -> List[Dict[str, Any]]:
-        return list(self.tools.cleaner.scan().get("items", []))
+    def junk_status(self, start: bool = False, force: bool = False) -> Dict[str, Any]:
+        with self._junk_lock:
+            should_start = start and not self._junk_scanning and (
+                force or self._junk_items is None)
+            if should_start:
+                self._junk_scanning = True
+                self._junk_error = ""
+                if force:
+                    self._junk_items = None
+                threading.Thread(target=self._run_junk_scan,
+                                 name="JunkScan", daemon=True).start()
+            return {
+                "scanning": self._junk_scanning,
+                "items": [dict(item) for item in (self._junk_items or [])],
+                "error": self._junk_error,
+            }
+
+    def _run_junk_scan(self) -> None:
+        items: List[Dict[str, Any]] = []
+        error = ""
+        try:
+            items = list(self.tools.cleaner.scan().get("items", []))
+        except Exception as exc:
+            error = str(exc)
+            LOGGER.exception("Junk scan failed")
+        finally:
+            with self._junk_lock:
+                self._junk_items = items
+                self._junk_error = error
+                self._junk_scanning = False
 
     def junk_clean(self, labels: Optional[List[str]]) -> Tuple[bool, str]:
         result = self.tools.cleaner.clean(labels)
+        with self._junk_lock:
+            self._junk_items = None
+            self._junk_error = ""
         return True, (f"Removed {result.get('removed', 0)} files "
                       f"({result.get('bytes_text', '0 B')}), "
                       f"{result.get('failed', 0)} skipped")
@@ -781,13 +838,18 @@ class BridgeHandler(BaseHTTPRequestHandler):
             elif path == "/api/clamav.txt":
                 self._send(flatten(service.clamav.status()))
             elif path == "/api/tools/junk.txt":
+                junk = service.junk_status(start=as_bool(params.get("start", 0)),
+                                           force=as_bool(params.get("force", 0)))
                 rows = [{"label": item.get("label", ""),
                          "path": item.get("path", ""),
                          "files": item.get("files", 0),
                          "size": item.get("bytes_text", "0 B"),
                          "available": "yes" if item.get("available") else "no"}
-                        for item in service.junk_scan()]
-                self._send(tsv(["label", "path", "files", "size", "available"], rows))
+                        for item in junk.get("items", [])]
+                prefix = (f"scanning={1 if junk.get('scanning') else 0}\n"
+                          f"error={clean(junk.get('error', ''))}\n")
+                self._send(prefix + tsv(
+                    ["label", "path", "files", "size", "available"], rows))
             else:
                 self._handle_post(path, params, method)
         except Exception as exc:

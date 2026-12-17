@@ -14,12 +14,12 @@ VSVersionInfo(
       StringTable('040904B0', [
         StringStruct('CompanyName', 'An AV Security'),
         StringStruct('FileDescription', 'An AV endpoint security suite'),
-        StringStruct('FileVersion', '1.0.3'),
+        StringStruct('FileVersion', '1.0.4'),
         StringStruct('InternalName', 'AnAV'),
         StringStruct('LegalCopyright', 'Copyright (c) 2026 An AV Security'),
         StringStruct('OriginalFilename', 'AnAV.exe'),
         StringStruct('ProductName', 'An AV'),
-        StringStruct('ProductVersion', '1.0.3')
+        StringStruct('ProductVersion', '1.0.4')
       ])
     ]),
     VarFileInfo([VarStruct('Translation', [1033, 1200])])

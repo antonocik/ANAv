@@ -59,6 +59,9 @@ class ClamAVManager:
         self._last_error = ""
         self._engine_version_cache = ""
         self._engine_version_checked = 0.0
+        self._status_cache: Optional[Dict[str, Any]] = None
+        self._status_cache_time = 0.0
+        self._status_lock = threading.Lock()
         self.database_dir = Path(
             self.cfg.get("clamav.database_dir") or config.CLAMAV_DIR)
         try:
@@ -146,10 +149,14 @@ class ClamAVManager:
         return files
 
     def status(self) -> Dict[str, Any]:
+        now = time.monotonic()
+        with self._status_lock:
+            if self._status_cache is not None and now - self._status_cache_time < 3.0:
+                return dict(self._status_cache)
         files = self.database_files()
         freshclam = self.freshclam_path
         clamscan = self.clamscan_path
-        return {
+        result = {
             "available": bool(freshclam or clamscan),
             "freshclam": freshclam or "",
             "clamscan": clamscan or "",
@@ -163,6 +170,10 @@ class ClamAVManager:
             "error": self._last_error,
             "source": CLAMAV_SOURCE,
         }
+        with self._status_lock:
+            self._status_cache = dict(result)
+            self._status_cache_time = time.monotonic()
+        return result
 
     # ------------------------------------------------------------------
     # Hash import
@@ -439,6 +450,7 @@ class ClamAVManager:
             return {"ok": False, "imported": 0,
                     "message": "A ClamAV database update is already running"}
         self._update_running = True
+        self._status_cache = None
         started = time.time()
         try:
             prefer_freshclam = bool(self.cfg.get("clamav.prefer_freshclam", True))
@@ -460,6 +472,7 @@ class ClamAVManager:
                     "duration": round(time.time() - started, 2)}
         finally:
             self._update_running = False
+            self._status_cache = None
             self._update_lock.release()
 
     def purge_imported(self) -> int:
@@ -468,6 +481,7 @@ class ClamAVManager:
         return removed
 
     def _touch_update(self) -> None:
+        self._status_cache = None
         try:
             self.db.set_value(LAST_UPDATE_KV, datetime.now().isoformat(timespec="seconds"))
         except Exception:

@@ -13,12 +13,12 @@ Begin VB.Form frmMain
    ScaleWidth      =   15000
    StartUpPosition =   2  'CenterScreen
    Begin VB.Timer tmrPoll 
-      Interval        =   1500
+      Interval        =   3000
       Left            =   120
       Top             =   120
    End
    Begin VB.Timer tmrStartup 
-      Interval        =   500
+      Interval        =   1000
       Left            =   120
       Top             =   600
    End
@@ -821,10 +821,16 @@ End Sub
 
 Private Sub tmrPoll_Timer()
     If Not gEngineReady Then Exit Sub
-    LoadStatus
-    PollEvents
+    ' Alternate the two HTTP calls instead of blocking the UI thread twice
+    ' every tick. Both endpoints return quickly when the engine is healthy,
+    ' and the short timeout keeps a busy scan from freezing the window.
     mPollCounter = mPollCounter + 1
-    If mPollCounter Mod 3 = 0 Then
+    If (mPollCounter Mod 2) = 1 Then
+        LoadStatus
+    Else
+        PollEvents
+    End If
+    If mPollCounter Mod 4 = 0 Then
         Select Case gCurrentPage
             Case "dashboard"
                 LoadRecent
@@ -836,6 +842,8 @@ Private Sub tmrPoll_Timer()
                 LoadScanResults
             Case "logs"
                 LoadDetections
+            Case "tools"
+                If Left$(lblJunkStatus.Caption, 8) = "Scanning" Then LoadJunk
         End Select
     End If
 End Sub
@@ -848,7 +856,7 @@ Private Sub LoadStatus()
     Dim statusText As String
     Dim scanStatus As String
     Dim percent As Double
-    text = HttpGet("/api/status.txt", 4000)
+    text = HttpGet("/api/status.txt", 2000)
     If Len(text) = 0 Then
         lblStatus.Caption = "Engine offline"
         lblStatus.ForeColor = COL_RED
@@ -1032,7 +1040,7 @@ Private Sub LoadRecent()
     Dim lines() As String
     Dim parts() As String
     Dim i As Long
-    text = HttpGet("/api/detections.txt?limit=20", 6000)
+    text = HttpGet("/api/detections.txt?limit=20", 3000)
     lstRecent.Clear
     lines = Split(Replace(text, vbCrLf, vbLf), vbLf)
     For i = 1 To UBound(lines)
@@ -1051,7 +1059,7 @@ Private Sub LoadScanResults()
     Dim lines() As String
     Dim parts() As String
     Dim i As Long
-    text = HttpGet("/api/detections.txt?limit=200", 10000)
+    text = HttpGet("/api/detections.txt?limit=200", 4000)
     lstScanResults.Clear
     lines = Split(Replace(text, vbCrLf, vbLf), vbLf)
     For i = 1 To UBound(lines)
@@ -1071,7 +1079,7 @@ Private Sub LoadDetections()
     Dim parts() As String
     Dim i As Long
     Dim filter As String
-    text = HttpGet("/api/detections.txt?limit=500", 10000)
+    text = HttpGet("/api/detections.txt?limit=500", 4000)
     lstDetections.Clear
     filter = ""
     If cboLogFilter.ListIndex = 1 Then filter = "MALICIOUS"
@@ -1097,7 +1105,7 @@ Private Sub LoadQuarantine()
     Dim lines() As String
     Dim parts() As String
     Dim i As Long
-    text = HttpGet("/api/quarantine.txt", 10000)
+    text = HttpGet("/api/quarantine.txt", 4000)
     lstQuarantine.Clear
     ReDim mQuarantineIds(0 To 0)
     lines = Split(Replace(text, vbCrLf, vbLf), vbLf)
@@ -1120,7 +1128,7 @@ Private Sub LoadNetwork()
     Dim lines() As String
     Dim parts() As String
     Dim i As Long
-    text = HttpGet("/api/network.txt?limit=300", 10000)
+    text = HttpGet("/api/network.txt?limit=300", 4000)
     lstNetwork.Clear
     ReDim mNetworkPids(0 To 0)
     lines = Split(Replace(text, vbCrLf, vbLf), vbLf)
@@ -1138,14 +1146,15 @@ Private Sub LoadNetwork()
     Next i
 End Sub
 
-Private Sub LoadJunk()
+Private Sub LoadJunk(Optional ByVal force As Boolean = False)
     Dim text As String
     Dim lines() As String
     Dim parts() As String
     Dim i As Long
     On Error Resume Next
     Screen.MousePointer = vbHourglass
-    text = HttpGet("/api/tools/junk.txt", 60000)
+    text = HttpGet("/api/tools/junk.txt?start=1" & _
+                   IIf(force, "&force=1", ""), 3000)
     Screen.MousePointer = vbDefault
     lstJunk.Clear
     ReDim mJunkLabels(0 To 0)
@@ -1161,12 +1170,18 @@ Private Sub LoadJunk()
             End If
         End If
     Next i
-    lblJunkStatus.Caption = "Select a category to clean, or clean all."
+    If GetValue(text, "scanning") = "1" Then
+        lblJunkStatus.Caption = "Scanning junk locations in the background..."
+    ElseIf Len(GetValue(text, "error")) > 0 Then
+        lblJunkStatus.Caption = "Junk scan failed: " & GetValue(text, "error")
+    Else
+        lblJunkStatus.Caption = "Select a category to clean, or clean all."
+    End If
 End Sub
 
 Private Sub LoadSettings()
     Dim text As String
-    text = HttpGet("/api/settings.txt", 8000)
+    text = HttpGet("/api/settings.txt", 4000)
     If Len(text) = 0 Then Exit Sub
     txtVtKey.Text = ""
     chkVt.Value = IIf(GetValue(text, "vt_enabled") = "1", 1, 0)
@@ -1195,7 +1210,7 @@ Private Sub LoadSchedules()
     Dim lines() As String
     Dim parts() As String
     Dim i As Long
-    text = HttpGet("/api/schedules.txt", 8000)
+    text = HttpGet("/api/schedules.txt", 4000)
     lstSchedules.Clear
     ReDim mScheduleIds(0 To 0)
     lines = Split(Replace(text, vbCrLf, vbLf), vbLf)
@@ -1219,7 +1234,7 @@ Private Sub LoadWhitelist()
     Dim lines() As String
     Dim parts() As String
     Dim i As Long
-    text = HttpGet("/api/whitelist.txt", 8000)
+    text = HttpGet("/api/whitelist.txt", 4000)
     lstWhitelist.Clear
     ReDim mWhitelistIds(0 To 0)
     lines = Split(Replace(text, vbCrLf, vbLf), vbLf)
@@ -1241,7 +1256,7 @@ Private Sub PollEvents()
     Dim lines() As String
     Dim parts() As String
     Dim i As Long
-    text = HttpGet("/api/events.txt?since=" & CStr(mLastEvent), 6000)
+    text = HttpGet("/api/events.txt?since=" & CStr(mLastEvent), 2000)
     If Len(text) = 0 Then Exit Sub
     lines = Split(Replace(text, vbCrLf, vbLf), vbLf)
     For i = 1 To UBound(lines)
@@ -1381,8 +1396,8 @@ Private Sub ShredFile()
 End Sub
 
 Private Sub ScanJunk()
-    LoadJunk
-    ShowToast "Cleaner", "Junk scan finished.", "info"
+    LoadJunk True
+    ShowToast "Cleaner", "Junk scan started in the background.", "info"
 End Sub
 
 Private Sub CleanJunk(ByVal cleanAll As Boolean)

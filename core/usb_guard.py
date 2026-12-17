@@ -52,6 +52,8 @@ class USBGuard:
         self._scan_thread: Optional[threading.Thread] = None
         self._scanning = False
         self._last_scan: Optional[Dict[str, Any]] = None
+        self._devices_cache: List[Dict[str, str]] = []
+        self._devices_cache_time = 0.0
         self._baseline_done = False
 
     # ------------------------------------------------------------------
@@ -105,6 +107,10 @@ class USBGuard:
         devices: List[Dict[str, str]] = []
         if psutil is None:
             return devices
+        now = time.monotonic()
+        with self._lock:
+            if now - self._devices_cache_time < 3.0:
+                return [dict(item) for item in self._devices_cache]
         try:
             partitions = psutil.disk_partitions(all=False)
         except (OSError, psutil.Error):
@@ -136,6 +142,9 @@ class USBGuard:
                 "fstype": partition.fstype,
                 "total": str(total),
             })
+        with self._lock:
+            self._devices_cache = [dict(item) for item in devices]
+            self._devices_cache_time = time.monotonic()
         return devices
 
     def _poll_loop(self) -> None:
@@ -156,7 +165,7 @@ class USBGuard:
                 self._baseline_done = True
             except Exception:
                 LOGGER.exception("USB polling error")
-            self._stop_event.wait(3.0)
+            self._stop_event.wait(5.0)
 
     def _on_new_device(self, device: Dict[str, str]) -> None:
         mount = device["mountpoint"]

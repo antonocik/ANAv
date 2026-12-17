@@ -89,7 +89,7 @@ class PrivacyGuard:
         self._emit("privacy_stopped", message="Camera and microphone monitoring stopped")
 
     def _poll_loop(self) -> None:
-        interval = max(2, int(self.cfg.get("privacy.poll_seconds", 5)))
+        interval = max(5, int(self.cfg.get("privacy.poll_seconds", 10)))
         while not self._stop_event.wait(interval):
             try:
                 self.check_once()

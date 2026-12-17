@@ -269,7 +269,7 @@ class RansomwareShield:
             self._trigger([], "mass_deletion")
 
     def _poll_loop(self) -> None:
-        while not self._stop_event.wait(2.0):
+        while not self._stop_event.wait(3.0):
             try:
                 for path in list(self._canaries):
                     if time.monotonic() < self._suppress_until:

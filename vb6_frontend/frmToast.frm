@@ -19,7 +19,7 @@ Begin VB.Form frmToast
       Top             =   120
    End
    Begin VB.Shape shpBar 
-      BackColor       =   &H00F6823B&
+      BackColor       =   &H00B29108&
       BackStyle       =   1  'Opaque
       BorderStyle     =   0  'Transparent
       Height          =   1200
@@ -30,7 +30,7 @@ Begin VB.Form frmToast
    Begin VB.Label lblTitle 
       BackStyle       =   0  'Transparent
       Caption         =   "Title"
-      ForeColor       =   &H00F3EDE6&
+      ForeColor       =   &H00473A0B&
       Height          =   300
       Left            =   240
       Top             =   120
@@ -39,7 +39,7 @@ Begin VB.Form frmToast
    Begin VB.Label lblMessage 
       BackStyle       =   0  'Transparent
       Caption         =   "Message"
-      ForeColor       =   &H00A8988A&
+      ForeColor       =   &H0094875B&
       Height          =   600
       Left            =   240
       Top             =   480
