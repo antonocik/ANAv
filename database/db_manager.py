@@ -369,6 +369,16 @@ class DatabaseManager:
         cur = self._execute("DELETE FROM signatures WHERE source=?", (source,))
         return int(cur.rowcount or 0)
 
+    def signature_sources(self) -> List[Dict[str, Any]]:
+        rows = self._query(
+            "SELECT source, COUNT(*) AS count FROM signatures GROUP BY source "
+            "ORDER BY count DESC")
+        return [dict(row) for row in rows]
+
+    def delete_signatures_by_source(self, source: str) -> int:
+        cur = self._execute("DELETE FROM signatures WHERE source=?", (source,))
+        return int(cur.rowcount or 0)
+
     def list_signatures(self, limit: int = 500, offset: int = 0) -> List[Dict[str, Any]]:
         rows = self._query(
             "SELECT * FROM signatures ORDER BY added_at DESC LIMIT ? OFFSET ?",
