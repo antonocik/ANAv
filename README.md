@@ -7,13 +7,50 @@ VirusTotal API v3.
 
 > **Dashboard web:** [antonocik.github.io/ANAv](https://antonocik.github.io/ANAv/) — preview antarmuka, status rilis, dan unduhan terbaru.
 
-> **Android APK:** [AnAV-1.0.3-android.apk](https://github.com/antonocik/ANAv/releases/download/v1.0.3/AnAV-1.0.3-android.apk) — dashboard companion untuk Android 7.0+.
+> **Android APK:** [AnAV-1.1.0-android.apk](https://github.com/antonocik/ANAv/releases/download/v1.0.4/AnAV-1.1.0-android.apk) — dashboard companion untuk Android 7.0+.
 
 > **Disclaimer keamanan**: ini adalah proyek pertahanan yang bersifat edukatif
 > dan operasional terbatas. Aplikasi ini bukan pengganti antivirus komersial
 > bersertifikat, tidak memiliki driver kernel, dan tidak dapat menjamin deteksi
 > 100%. Gunakan hanya pada sistem yang Anda miliki atau yang Anda berwenang
 > mengelolanya.
+
+---
+
+## Tangkapan Layar
+
+<table>
+  <tr>
+    <td width="50%">
+      <img src="docs/screenshots/dashboard.png" alt="Dashboard An AV dengan status Fully protected dan statistik ancaman">
+      <br><sub><b>Dashboard</b> — status perlindungan, statistik, dan quick actions.</sub>
+    </td>
+    <td width="50%">
+      <img src="docs/screenshots/scan.png" alt="Quick scan berjalan dengan progress bar dan daftar deteksi">
+      <br><sub><b>Scanning</b> — quick, full, custom, dan boot scan dengan progress real-time.</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%">
+      <img src="docs/screenshots/shields.png" alt="Halaman Protection Shields dengan tujuh modul pertahanan aktif">
+      <br><sub><b>Protection Shields</b> — tujuh lapisan pertahanan dan statusnya.</sub>
+    </td>
+    <td width="50%">
+      <img src="docs/screenshots/tools.png" alt="Security Tools dengan file shredder dan junk cleaner">
+      <br><sub><b>Security Tools</b> — file shredder dan pembersih file sampah.</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%">
+      <img src="docs/screenshots/database.png" alt="Halaman Database and Updates dengan signature dan ClamAV">
+      <br><sub><b>Database &amp; Updates</b> — signature lokal, YARA, dan ClamAV intelligence.</sub>
+    </td>
+    <td width="50%">
+      <img src="docs/screenshots/settings.png" alt="Halaman Settings dengan VirusTotal dan scan engine">
+      <br><sub><b>Settings</b> — VirusTotal, scan engine, update, dan pengecualian.</sub>
+    </td>
+  </tr>
+</table>
 
 ---
 
