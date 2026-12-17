@@ -4,10 +4,10 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>An AV — Security Operations</title>
-  <meta name="description" content="An AV security operations dashboard: layered endpoint protection, ClamAV intelligence, network visibility and quarantine control.">
+  <meta name="description" content="An AV layered endpoint security: seven shields, hash/YARA/PE detection, encrypted quarantine, local-first telemetry and optional VirusTotal lookups for Windows, Linux and macOS.">
   <meta name="theme-color" content="#ddf6fa">
   <meta property="og:title" content="An AV — Security Operations">
-  <meta property="og:description" content="Layered endpoint security, observed in one place.">
+  <meta property="og:description" content="Seven independent shields, inspectable verdicts and a reversible quarantine vault — in one local-first desktop agent.">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://antonocik.github.io/ANAv/">
   <meta property="og:image" content="https://antonocik.github.io/ANAv/docs/screenshots/dashboard.png">
@@ -17,7 +17,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;600;700&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="web/styles.css?v=20261218">
+  <link rel="stylesheet" href="web/styles.css?v=20261219">
 </head>
 <body>
   <svg class="sprite" aria-hidden="true">
@@ -142,7 +142,7 @@
             </div>
             <div class="radar-caption">
               <span class="status-dot"></span>
-              <div><strong>No active threats</strong><small>All six shields reporting</small></div>
+              <div><strong>No active threats</strong><small>All seven shields reporting</small></div>
               <span class="mono">00:42:18</span>
             </div>
           </div>
@@ -168,6 +168,75 @@
               <strong class="metric-value" data-count="12842">0</strong>
               <span class="metric-note up">ClamAV synced</span>
             </article>
+          </div>
+
+          <div class="brief-block reveal">
+            <div class="brief-head">
+              <div class="eyebrow"><span class="eyebrow-line"></span>Product / why An AV</div>
+              <h2>One agent. Seven layers.<br><em>Designed to stay explainable.</em></h2>
+            </div>
+
+            <div class="brief-grid">
+              <article class="panel brief-panel">
+                <p class="brief-lead">An AV is a modular endpoint security suite for Windows, with a full fallback for Linux and macOS. It combines hash signatures, static file analysis, YARA rules, live file monitoring, behaviour guards and a reversible quarantine vault inside one desktop agent.</p>
+                <p>Each layer reports independently and writes to the same local SQLite store. That gives you one timeline for detections, exclusions, scheduled scans, cloud lookups and recovery — while keeping the default path local and inspectable.</p>
+                <div class="brief-tags" aria-label="Core capabilities">
+                  <span>SHA-256 / MD5 / SHA1</span>
+                  <span>YARA</span>
+                  <span>PE import analysis</span>
+                  <span>Encrypted quarantine</span>
+                  <span>VirusTotal opt-in</span>
+                  <span>Local SQLite</span>
+                </div>
+              </article>
+
+              <aside class="brief-side" aria-label="An AV at a glance">
+                <div class="brief-stat"><strong>7</strong><span>independent shields</span></div>
+                <div class="brief-stat"><strong>3</strong><span>OS targets</span></div>
+                <div class="brief-stat"><strong>0</strong><span>kernel drivers required</span></div>
+                <div class="brief-stat"><strong>100%</strong><span>local state by default</span></div>
+              </aside>
+            </div>
+
+            <div class="advantage-grid">
+              <article class="advantage-card">
+                <span class="advantage-icon"><svg class="icon"><use href="#i-shield"/></svg></span>
+                <h3>Defense in depth, not one engine</h3>
+                <p>Real-time guard, USB guard, ransomware canaries, persistence, hosts, privacy and network monitors run as separate modules. One layer can fail without silently taking the rest down.</p>
+              </article>
+              <article class="advantage-card">
+                <span class="advantage-icon"><svg class="icon"><use href="#i-search"/></svg></span>
+                <h3>Verdicts you can inspect</h3>
+                <p>Detections combine hash matches, YARA rules, PE imports such as <span class="mono">VirtualAlloc</span>, section permissions, entropy and double-extension checks — with a score and a reason, not just a red dot.</p>
+              </article>
+              <article class="advantage-card">
+                <span class="advantage-icon"><svg class="icon"><use href="#i-lock"/></svg></span>
+                <h3>Local-first privacy</h3>
+                <p>Signatures, logs, schedules, whitelist and quarantine live in a local SQLite database. VirusTotal lookup is optional and hash-only by default; file upload stays an explicit opt-in.</p>
+              </article>
+              <article class="advantage-card">
+                <span class="advantage-icon"><svg class="icon"><use href="#i-restore"/></svg></span>
+                <h3>Reversible response</h3>
+                <p>Quarantined files are isolated in an encrypted container with HMAC verification. You can restore a false positive or delete it permanently, instead of choosing between “ignore” and “lose the file”.</p>
+              </article>
+              <article class="advantage-card">
+                <span class="advantage-icon"><svg class="icon"><use href="#i-monitor"/></svg></span>
+                <h3>Windows-deep, portable elsewhere</h3>
+                <p>Registry Run/RunOnce, Startup folders, hosts file, camera/microphone consent and removable drives are covered on Windows. Linux and macOS keep the scanner, real-time guard, network and quarantine paths working.</p>
+              </article>
+              <article class="advantage-card">
+                <span class="advantage-icon"><svg class="icon"><use href="#i-pulse"/></svg></span>
+                <h3>Transparent and modular</h3>
+                <p>Python modules, readable YARA/JSON feeds and a token-authenticated local bridge keep the stack auditable. Scheduled scans, signature updates, shredder and junk cleaner are built in, not bolted on.</p>
+              </article>
+            </div>
+
+            <div class="coverage-strip">
+              <span class="coverage-label">Coverage</span>
+              <span>Signature</span><span>YARA</span><span>PE heuristics</span><span>Real-time</span><span>USB</span><span>Ransomware</span><span>Persistence</span><span>Hosts</span><span>Privacy</span><span>Network</span><span>Scheduler</span><span>Tools</span>
+            </div>
+
+            <p class="scope-note"><strong>Honest scope:</strong> An AV is an educational and operational layer, not a kernel-mode replacement for a commercial antivirus. It does not claim 100% detection. Use it alongside OS updates, backups and a commercial AV where policy requires one.</p>
           </div>
         </section>
 
@@ -233,10 +302,10 @@
           <div class="section-head reveal">
             <div>
               <div class="eyebrow"><span class="eyebrow-line"></span>Defense in depth</div>
-              <h2>Six layers. One posture.</h2>
+              <h2>Seven layers. One posture.</h2>
             </div>
             <div class="section-aside">
-              <span class="shield-count"><strong id="shieldCount">6</strong> / 6 online</span>
+              <span class="shield-count"><strong id="shieldCount">7</strong> / 7 online</span>
               <button class="ghost-btn small" id="allShields" type="button">Disable all</button>
             </div>
           </div>
@@ -269,8 +338,14 @@
             <article class="shield-card reveal delay-2" data-shield-card>
               <div class="shield-head"><span class="shield-icon"><svg class="icon"><use href="#i-pulse"/></svg></span><span class="shield-state">Active</span></div>
               <h3>Persistence guard</h3>
-              <p>Watches Run keys, startup folders and the hosts file for quiet changes at logon.</p>
-              <div class="shield-foot"><span class="mono">registry · hosts</span><button class="switch is-on" type="button" role="switch" aria-checked="true" aria-label="Toggle persistence guard"><span></span></button></div>
+              <p>Watches Run/RunOnce keys and Startup folders for quiet changes at logon.</p>
+              <div class="shield-foot"><span class="mono">registry · startup</span><button class="switch is-on" type="button" role="switch" aria-checked="true" aria-label="Toggle persistence guard"><span></span></button></div>
+            </article>
+            <article class="shield-card reveal delay-3" data-shield-card>
+              <div class="shield-head"><span class="shield-icon"><svg class="icon"><use href="#i-globe"/></svg></span><span class="shield-state">Active</span></div>
+              <h3>Hosts shield</h3>
+              <p>Detects DNS hijack entries in the system hosts file and restores the known-good baseline.</p>
+              <div class="shield-foot"><span class="mono">dns · baseline</span><button class="switch is-on" type="button" role="switch" aria-checked="true" aria-label="Toggle hosts shield"><span></span></button></div>
             </article>
             <article class="shield-card reveal delay-3" data-shield-card>
               <div class="shield-head"><span class="shield-icon"><svg class="icon"><use href="#i-search"/></svg></span><span class="shield-state">Active</span></div>
@@ -443,6 +518,6 @@
   </div>
 
   <div class="toast-stack" id="toastStack" aria-live="polite" aria-atomic="false"></div>
-  <script src="web/app.js?v=20261218" defer></script>
+  <script src="web/app.js?v=20261219" defer></script>
 </body>
 </html>
