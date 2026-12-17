@@ -126,7 +126,9 @@ ANAv/
 │   ├── anav.png             # Ikon aplikasi 512x512
 │   └── anav.ico             # Ikon Windows multi-resolusi
 ├── installer/
-│   └── AnAV.iss             # Inno Setup: installer EXE Windows
+│   ├── AnAV.iss             # Inno Setup: installer EXE Windows
+│   ├── version_info.txt     # Metadata publisher/company/versi untuk AnAV.exe
+│   └── sign-windows.ps1     # Authenticode signing EXE + installer (opsional)
 ├── data/
 │   ├── signatures.json      # Signature awal (termasuk EICAR)
 │   ├── ip_blacklist.txt     # Contoh blacklist IP/CIDR
@@ -531,12 +533,15 @@ pip install -r requirements.txt pyinstaller
 
 pyinstaller --noconfirm --clean --onefile --windowed --name AnAV ^
   --icon "assets\anav.ico" ^
+  --version-file "installer\version_info.txt" ^
   --collect-all customtkinter --collect-all pystray --collect-all PIL ^
   --collect-all watchdog --hidden-import yara --hidden-import pefile ^
   --add-data "data;data" --add-data "assets;assets" main.py
 ```
 
-Hasil ada di `dist\AnAV.exe`. Untuk membuat installer Windows:
+Flag `--version-file` penting: tanpa flag itu EXE tidak membawa metadata
+publisher, company, copyright, dan versi produk. Hasil ada di `dist\AnAV.exe`.
+Untuk membuat installer Windows:
 
 ```bat
 choco install innosetup -y
@@ -546,6 +551,35 @@ choco install innosetup -y
 Installer per-user dibuat di `dist-installer\AnAV-Setup-1.0.4.exe` dengan
 shortcut Start Menu, opsi shortcut Desktop, dan opsi start dengan Windows.
 Jalankan dari folder yang memiliki akses tulis ke `%APPDATA%\AnAV`.
+
+### Publisher dan code signing
+
+Metadata publisher untuk `AnAV.exe` ada di `installer\version_info.txt`:
+`CompanyName` dan `Publisher` diisi `An AV Security`, bersama
+`FileDescription`, `LegalCopyright`, dan versi produk. Di Windows, nilai ini
+terlihat lewat **Properties > Details > Company name**. Untuk klien VB6,
+metadata yang sama diisi dari `VersionCompanyName`, `VersionFileDescription`,
+dan `VersionProductName` di `vb6_frontend\AnAV.vbp`.
+
+Kolom **Publisher** pada prompt UAC/SmartScreen bukan metadata VERSIONINFO,
+melainkan identitas Authenticode. Agar Windows menampilkan `An AV Security`
+sebagai publisher tepercaya, tanda tangani EXE dan installer dengan
+code-signing certificate yang dipercaya:
+
+```powershell
+$env:WINDOWS_SIGNING_PFX_BASE64 = [Convert]::ToBase64String([IO.File]::ReadAllBytes("C:\certs\anav.pfx"))
+$env:WINDOWS_SIGNING_PFX_PASSWORD = "isi-password-pfx"
+pwsh .\installer\sign-windows.ps1 `
+  -Path "dist\AnAV.exe" `
+  -PfxBase64 $env:WINDOWS_SIGNING_PFX_BASE64 `
+  -PfxPassword $env:WINDOWS_SIGNING_PFX_PASSWORD
+```
+
+Workflow GitHub Actions otomatis menandatangani `AnAV.exe` dan installer jika
+repository secrets `WINDOWS_SIGNING_PFX_BASE64` dan
+`WINDOWS_SIGNING_PFX_PASSWORD` tersedia. Tanpa certificate, EXE tetap memiliki
+metadata publisher, tetapi UAC/SmartScreen dapat menampilkan
+`Unknown publisher` karena binary belum ditandatangani.
 
 ### Performa Windows (1.0.4)
 
@@ -591,8 +625,9 @@ Untuk klien VB6, buka `vb6_frontend\AnAV.vbp`, kompilasi
 `AnAVVB6.exe`, dan letakkan `vb6_frontend\vb6_config.ini` di samping executable.
 Detail ada di `vb6_frontend/README_VB6.md`.
 
-Untuk rilis produksi, tanda tangani binary dengan code-signing certificate dan
-verifikasi hash SHA-256 asset release sebelum distribusi.
+Untuk rilis produksi, tanda tangani binary dengan code-signing certificate
+(lihat bagian **Publisher dan code signing**) dan verifikasi hash SHA-256 asset
+release sebelum distribusi.
 
 ---
 

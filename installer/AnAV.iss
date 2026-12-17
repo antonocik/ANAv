@@ -33,8 +33,11 @@ ArchitecturesInstallIn64BitMode=x64compatible
 MinVersion=10.0
 VersionInfoVersion={#MyAppVersion}
 VersionInfoProductName={#MyAppName}
+VersionInfoProductVersion={#MyAppVersion}
 VersionInfoCompany={#MyAppPublisher}
+VersionInfoCopyright=Copyright (c) 2026 {#MyAppPublisher}
 VersionInfoDescription=Layered endpoint security suite
+VersionInfoOriginalFileName=AnAV-Setup-{#MyAppVersion}.exe
 
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"

@@ -100,6 +100,13 @@ close_to_tray=1
    Keep `vb6_config.ini` next to the executable. The Python project can stay
    next to the executable or be referenced with an absolute `script` path.
 
+   The compiled EXE carries the publisher metadata from `AnAV.vbp`
+   (`VersionCompanyName`, `VersionFileDescription`, `VersionProductName`, and
+   `VersionLegalCopyright`). To show a trusted publisher in UAC/SmartScreen,
+   sign the EXE with a code-signing certificate; see
+   `installer\sign-windows.ps1` and the Windows build section in the root
+   `README.md`.
+
 5. On first start the title bar shows `Engine: starting...`. When the bridge
    answers `/api/ping.txt`, it changes to `Engine: connected` and the dashboard
    begins updating every 1.5 seconds.

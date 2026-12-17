@@ -16,6 +16,18 @@ jobs:
       - name: Check out source
         uses: actions/checkout@v4
 
+      - name: Check code-signing secrets
+        id: signing
+        shell: pwsh
+        env:
+          WINDOWS_SIGNING_PFX_BASE64: ${{ secrets.WINDOWS_SIGNING_PFX_BASE64 }}
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:WINDOWS_SIGNING_PFX_BASE64)) {
+            "available=false" >> $env:GITHUB_OUTPUT
+          } else {
+            "available=true" >> $env:GITHUB_OUTPUT
+          }
+
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
@@ -44,6 +56,18 @@ jobs:
             --add-data "assets;assets" `
             main.py
 
+      - name: Sign AnAV.exe
+        if: steps.signing.outputs.available == 'true'
+        shell: pwsh
+        env:
+          WINDOWS_SIGNING_PFX_BASE64: ${{ secrets.WINDOWS_SIGNING_PFX_BASE64 }}
+          WINDOWS_SIGNING_PFX_PASSWORD: ${{ secrets.WINDOWS_SIGNING_PFX_PASSWORD }}
+        run: |
+          ./installer/sign-windows.ps1 `
+            -Path "dist\AnAV.exe" `
+            -PfxBase64 $env:WINDOWS_SIGNING_PFX_BASE64 `
+            -PfxPassword $env:WINDOWS_SIGNING_PFX_PASSWORD
+
       - name: Install Inno Setup
         shell: pwsh
         run: |
@@ -59,6 +83,18 @@ jobs:
         shell: pwsh
         run: |
           & "$env:ISCC" "installer\AnAV.iss"
+
+      - name: Sign Windows installer
+        if: steps.signing.outputs.available == 'true'
+        shell: pwsh
+        env:
+          WINDOWS_SIGNING_PFX_BASE64: ${{ secrets.WINDOWS_SIGNING_PFX_BASE64 }}
+          WINDOWS_SIGNING_PFX_PASSWORD: ${{ secrets.WINDOWS_SIGNING_PFX_PASSWORD }}
+        run: |
+          ./installer/sign-windows.ps1 `
+            -Path "dist-installer\AnAV-Setup-*.exe" `
+            -PfxBase64 $env:WINDOWS_SIGNING_PFX_BASE64 `
+            -PfxPassword $env:WINDOWS_SIGNING_PFX_PASSWORD
 
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4
