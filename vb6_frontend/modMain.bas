@@ -15,18 +15,18 @@ Public Const APP_NAME As String = "An AV"
 Public Const APP_VERSION As String = "1.0.4"
 
 ' Colors are VB6 BGR longs
-Public Const COL_BG As Long = &H140E0A&
-Public Const COL_SURFACE As Long = &H241B14&
-Public Const COL_SURFACE_ALT As Long = &H30241B&
-Public Const COL_BORDER As Long = &H41342A&
-Public Const COL_ACCENT As Long = &HF6823B&
-Public Const COL_ACCENT_HOVER As Long = &HEB6325&
-Public Const COL_TEXT As Long = &HF3EDE6&
-Public Const COL_MUTED As Long = &HA8988A&
-Public Const COL_GREEN As Long = &H5EC522&
-Public Const COL_AMBER As Long = &H0B9EF5&
-Public Const COL_RED As Long = &H4444EF&
-Public Const COL_PURPLE As Long = &HF06AC0&
+Public Const COL_BG As Long = &HFAF6DD&
+Public Const COL_SURFACE As Long = &HFFFEFA&
+Public Const COL_SURFACE_ALT As Long = &HFCF8E6&
+Public Const COL_BORDER As Long = &HE8DEA9&
+Public Const COL_ACCENT As Long = &HB29108&
+Public Const COL_ACCENT_HOVER As Long = &H90740E&
+Public Const COL_TEXT As Long = &H473A0B&
+Public Const COL_MUTED As Long = &H94875B&
+Public Const COL_GREEN As Long = &H7A9F0E&
+Public Const COL_AMBER As Long = &H1A82C9&
+Public Const COL_RED As Long = &H644CDC&
+Public Const COL_PURPLE As Long = &HC8636D&
 
 Public Const WM_USER As Long = &H400&
 Public Const WM_TRAY As Long = &H401&

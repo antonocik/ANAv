@@ -34,8 +34,9 @@ from core.usb_guard import USBGuard
 from database.db_manager import DatabaseManager
 from ui.components import (
     ACCENT, ACCENT_BRIGHT, ACCENT_HOVER, ACCENT_SOFT, AMBER, BG, BORDER,
-    GREEN, MUTED, ON_ACCENT, RED, SIDEBAR, SURFACE, SURFACE_ALT, TEXT,
-    configure_styles, font,
+    DANGER_HOVER, DANGER_SOFT, GLASS_BORDER, GREEN, MUTED, ON_ACCENT, RED,
+    SIDEBAR, SUCCESS_HOVER, SUCCESS_SOFT, SURFACE, SURFACE_ALT, TEXT,
+    WaterBackdrop, WaterRibbon, configure_styles, font,
 )
 from ui.views import (
     DashboardView, DatabaseView, LogsView, NetworkView, QuarantineView, ScanView,
@@ -81,6 +82,7 @@ VIEW_CLASSES = {
 
 class AntivirusApp(ctk.CTk):
     def __init__(self, start_minimized: bool = False):
+        ctk.set_appearance_mode("light")
         super().__init__()
         self.cfg = config.CONFIG
         self.tray = None
@@ -96,6 +98,7 @@ class AntivirusApp(ctk.CTk):
         self._set_window_icon()
         self._init_engines()
         self._build_ui()
+        self.after(80, self._set_light_titlebar)
         self._wire_callbacks()
         # Paint the window first, then start watches in the background. Starting
         # seven shields synchronously here made Windows mark the window as
@@ -126,6 +129,22 @@ class AntivirusApp(ctk.CTk):
                 self.iconphoto(True, self._window_icon_photo)
         except (tk.TclError, OSError):
             self._window_icon_photo = None
+
+    def _set_light_titlebar(self) -> None:
+        """Ask Windows to use a light title bar so the frame matches the glass UI."""
+        if not config.IS_WINDOWS:
+            return
+        try:
+            import ctypes
+
+            self.update_idletasks()
+            hwnd = ctypes.windll.user32.GetParent(self.winfo_id())  # type: ignore[attr-defined]
+            value = ctypes.c_int(0)
+            for attribute in (20, 19):
+                ctypes.windll.dwmapi.DwmSetWindowAttribute(  # type: ignore[attr-defined]
+                    hwnd, attribute, ctypes.byref(value), ctypes.sizeof(value))
+        except Exception:
+            LOGGER.debug("Could not set light title bar", exc_info=True)
 
     def _icon_image(self, size: int = 34):
         try:
@@ -228,7 +247,15 @@ class AntivirusApp(ctk.CTk):
         self.grid_columnconfigure(1, weight=1)
         self.grid_rowconfigure(0, weight=1)
 
-        sidebar = ctk.CTkFrame(self, width=258, fg_color=SIDEBAR, corner_radius=0)
+        # Ambient water behind the glass margins. The sidebar and page surface
+        # sit above it, so the effect stays cheap and never steals clicks.
+        self._water_backdrop = WaterBackdrop(self)
+        self._water_backdrop.place(x=0, y=0, relwidth=1, relheight=1)
+        self._water_backdrop.tk.call("lower", self._water_backdrop._w)
+
+        sidebar = ctk.CTkFrame(self, width=258, fg_color=SIDEBAR,
+                               corner_radius=0, border_width=1,
+                               border_color=GLASS_BORDER)
         sidebar.grid(row=0, column=0, sticky="ns")
         sidebar.grid_propagate(False)
         sidebar.grid_rowconfigure(len(NAV_ITEMS) + 1, weight=1)
@@ -260,7 +287,11 @@ class AntivirusApp(ctk.CTk):
             button.grid(row=index, column=0, sticky="ew", padx=12, pady=2)
             self.nav_buttons[key] = button
 
-        footer = ctk.CTkFrame(sidebar, fg_color=SURFACE, corner_radius=12,
+        self.sidebar_water = WaterRibbon(sidebar, height=62, background=SIDEBAR)
+        self.sidebar_water.grid(row=len(NAV_ITEMS) + 1, column=0,
+                                sticky="sew", padx=12, pady=(6, 0))
+
+        footer = ctk.CTkFrame(sidebar, fg_color=SURFACE, corner_radius=16,
                               border_width=1, border_color=BORDER)
         footer.grid(row=len(NAV_ITEMS) + 2, column=0, sticky="ew",
                     padx=12, pady=(10, 16))
@@ -286,7 +317,7 @@ class AntivirusApp(ctk.CTk):
             row=4, column=0, sticky="ew", padx=12, pady=(10, 12))
 
         self.page_container = ctk.CTkFrame(self, fg_color=BG, corner_radius=0)
-        self.page_container.grid(row=0, column=1, sticky="nsew", padx=24, pady=20)
+        self.page_container.grid(row=0, column=1, sticky="nsew", padx=18, pady=18)
         self.page_container.grid_rowconfigure(0, weight=1)
         self.page_container.grid_columnconfigure(0, weight=1)
 
@@ -684,11 +715,11 @@ class AntivirusApp(ctk.CTk):
                 self.views["shields"].refresh()
 
         ctk.CTkButton(buttons, text="Block", width=110, height=34,
-                      fg_color="#3A1A1F", hover_color="#4C2027", text_color=RED,
+                      fg_color=DANGER_SOFT, hover_color=DANGER_HOVER, text_color=RED,
                       font=font(11, "bold"),
                       command=lambda: decide("block")).grid(row=0, column=0, padx=(0, 8))
         ctk.CTkButton(buttons, text="Allow", width=110, height=34,
-                      fg_color="#12321F", hover_color="#17452A", text_color=GREEN,
+                      fg_color=SUCCESS_SOFT, hover_color=SUCCESS_HOVER, text_color=GREEN,
                       font=font(11, "bold"),
                       command=lambda: decide("allow")).grid(row=0, column=1)
 

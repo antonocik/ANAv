@@ -139,7 +139,7 @@ RANSOM_NOTE_NAMES = (
 # ---------------------------------------------------------------------------
 DEFAULT_CONFIG: Dict[str, Any] = {
     "version": APP_VERSION,
-    "theme": "dark",
+    "theme": "aqua_glass",
     "ui": {
         "start_minimized": False,
         "close_to_tray": True,

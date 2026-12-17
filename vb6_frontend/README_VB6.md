@@ -7,7 +7,7 @@ so the application uses a two-process design:
 ```text
 +---------------------------+        localhost HTTP + token        +---------------------------+
 |  VB6 GUI (this folder)    |  <-------------------------------->  |  Python engine            |
-|  - dark dashboard         |      127.0.0.1, flat text API        |  bridge_server.py         |
+|  - aqua-glass dashboard         |      127.0.0.1, flat text API        |  bridge_server.py         |
 |  - tray icon / toast      |                                      |  core/*.py, database/*.py |
 |  - scan controls          |                                      |  YARA, pefile, psutil     |
 |  - quarantine / shields   |                                      |  watchdog, VirusTotal     |
@@ -50,7 +50,7 @@ vb6_frontend/
 ├── modProcess.bas          starts/stops the Python bridge
 ├── modBrowse.bas           file and folder pickers
 ├── modTray.bas             Shell_NotifyIcon tray icon and menu
-├── modUi.bas               runtime dark-theme control factory
+├── modUi.bas               runtime aqua-glass control factory
 └── vb6_config.ini          local engine configuration
 ```
 

@@ -40,7 +40,7 @@ Begin VB.Form frmAlert
    Begin VB.Label lblTitle 
       BackStyle       =   0  'Transparent
       Caption         =   "Alert"
-      ForeColor       =   &H00F3EDE6&
+      ForeColor       =   &H00473A0B&
       Height          =   420
       Left            =   300
       Top             =   240
@@ -49,7 +49,7 @@ Begin VB.Form frmAlert
    Begin VB.Label lblBody 
       BackStyle       =   0  'Transparent
       Caption         =   "Details"
-      ForeColor       =   &H00A8988A&
+      ForeColor       =   &H0094875B&
       Height          =   2100
       Left            =   300
       Top             =   720
@@ -76,6 +76,15 @@ Private Sub Form_Load()
     cmdAllow.Font.Name = "Segoe UI"
     cmdBlock.Font.Name = "Segoe UI"
     cmdOK.Font.Name = "Segoe UI"
+    cmdAllow.Style = 1
+    cmdAllow.BackColor = COL_GREEN
+    cmdAllow.ForeColor = COL_SURFACE
+    cmdBlock.Style = 1
+    cmdBlock.BackColor = COL_RED
+    cmdBlock.ForeColor = COL_SURFACE
+    cmdOK.Style = 1
+    cmdOK.BackColor = COL_SURFACE_ALT
+    cmdOK.ForeColor = COL_TEXT
 End Sub
 
 Public Sub AskStartup(ByVal entryId As String, ByVal name As String, _

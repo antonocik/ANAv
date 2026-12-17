@@ -14,10 +14,12 @@ import customtkinter as ctk
 import config
 from core.scanner import is_boot_scan_registered, register_boot_scan, unregister_boot_scan
 from ui.components import (
-    ACCENT, ACCENT_BRIGHT, ACCENT_HOVER, ACCENT_SOFT, AMBER, BORDER, GREEN,
-    MUTED, ON_ACCENT, PURPLE, RED, SURFACE, SURFACE_ALT, SURFACE_HOVER, TEXT,
-    Card, DataTable, ScanProgressPanel, StatCard, StatusPill, ToggleRow, font,
-    human_bytes, mono, shorten,
+    ACCENT, ACCENT_BRIGHT, ACCENT_HOVER, ACCENT_SOFT, AMBER, BORDER,
+    DANGER_HOVER, DANGER_SOFT, GLASS_HIGHLIGHT, GREEN, MUTED, ON_ACCENT,
+    PURPLE, RED, SUCCESS_HOVER,
+    SUCCESS_SOFT, SURFACE, SURFACE_ALT, SURFACE_HOVER, TEXT, WARN_HOVER, WARN_SOFT,
+    Card, DataTable, ScanProgressPanel, StatCard, StatusPill, ToggleRow,
+    WaterRibbon, font, human_bytes, mono, shorten,
 )
 
 
@@ -122,6 +124,10 @@ class DashboardView(BaseView):
                       font=font(11, "bold"),
                       command=lambda: self.app.show_view("database")).grid(
             row=0, column=1)
+
+        self.hero_water = WaterRibbon(hero, height=40, background=SURFACE)
+        self.hero_water.grid(row=3, column=0, columnspan=4, sticky="ew",
+                             padx=18, pady=(0, 10))
 
         stats = ctk.CTkFrame(scroll, fg_color="transparent")
         stats.grid(row=1, column=0, sticky="ew")
@@ -561,7 +567,7 @@ class DatabaseView(BaseView):
                       command=self._import_signatures).grid(
             row=0, column=0, sticky="ew", padx=(0, 4))
         ctk.CTkButton(row3, text="Purge ClamAV hashes", height=32,
-                      fg_color="#3A1A1F", hover_color="#4C2027",
+                      fg_color=DANGER_SOFT, hover_color=DANGER_HOVER,
                       text_color=RED, font=font(10, "bold"),
                       command=self._purge_clamav).grid(
             row=0, column=1, sticky="ew", padx=(4, 0))
@@ -629,7 +635,7 @@ class DatabaseView(BaseView):
         self.clamav_auto = ctk.CTkSwitch(
             feeds.body, text="Refresh ClamAV with scheduled updates",
             font=font(10), text_color=TEXT, progress_color=ACCENT_BRIGHT,
-            button_color=TEXT)
+            button_color=GLASS_HIGHLIGHT, button_hover_color=GLASS_HIGHLIGHT, fg_color=BORDER)
         self.clamav_auto.grid(row=3, column=0, columnspan=2, sticky="w", pady=(10, 0))
         if self.app.cfg.get("clamav.auto_update", False):
             self.clamav_auto.select()
@@ -773,7 +779,7 @@ class QuarantineView(BaseView):
                       fg_color=ACCENT, hover_color=ACCENT_HOVER, font=font(11, "bold"),
                       command=self._restore).grid(row=0, column=0, padx=(0, 8))
         ctk.CTkButton(buttons, text="Delete permanently", width=150, height=32,
-                      fg_color="#3A1A1F", hover_color="#4C2027", text_color=RED,
+                      fg_color=DANGER_SOFT, hover_color=DANGER_HOVER, text_color=RED,
                       font=font(11, "bold"),
                       command=self._delete).grid(row=0, column=1, padx=(0, 8))
         ctk.CTkButton(buttons, text="Refresh", width=90, height=32,
@@ -902,7 +908,7 @@ class ShieldsView(BaseView):
                       text_color=TEXT, font=font(11),
                       command=self._redeploy_canaries).grid(row=0, column=0, padx=(0, 8))
         ctk.CTkButton(ransom_buttons, text="Simulate tamper", width=140, height=30,
-                      fg_color="#3A2A12", hover_color="#4C3818", text_color=AMBER,
+                      fg_color=WARN_SOFT, hover_color=WARN_HOVER, text_color=AMBER,
                       font=font(11), command=self._simulate_tamper).grid(row=0, column=1)
 
         persistence = self._shield_card(
@@ -919,12 +925,12 @@ class ShieldsView(BaseView):
         pending_buttons = ctk.CTkFrame(persistence.body, fg_color="transparent")
         pending_buttons.grid(row=3, column=0, sticky="w", pady=(8, 0))
         ctk.CTkButton(pending_buttons, text="Allow", width=90, height=30,
-                      fg_color="#12321F", hover_color="#17452A", text_color=GREEN,
+                      fg_color=SUCCESS_SOFT, hover_color=SUCCESS_HOVER, text_color=GREEN,
                       font=font(11, "bold"),
                       command=lambda: self._decide_startup("allow")).grid(
                           row=0, column=0, padx=(0, 8))
         ctk.CTkButton(pending_buttons, text="Block", width=90, height=30,
-                      fg_color="#3A1A1F", hover_color="#4C2027", text_color=RED,
+                      fg_color=DANGER_SOFT, hover_color=DANGER_HOVER, text_color=RED,
                       font=font(11, "bold"),
                       command=lambda: self._decide_startup("block")).grid(row=0, column=1)
 
@@ -1169,7 +1175,7 @@ class NetworkView(BaseView):
                       text_color=TEXT, font=font(11),
                       command=self._reload_blacklist).grid(row=0, column=1, padx=(0, 8))
         ctk.CTkButton(buttons, text="Kill selected process", width=170, height=30,
-                      fg_color="#3A1A1F", hover_color="#4C2027", text_color=RED,
+                      fg_color=DANGER_SOFT, hover_color=DANGER_HOVER, text_color=RED,
                       font=font(11), command=self._kill_process).grid(row=0, column=2)
         ctk.CTkLabel(controls.body,
                      text="Full connection listing may require administrator privileges "
@@ -1277,12 +1283,12 @@ class ToolsView(BaseView):
                                              width=80, fg_color=SURFACE_ALT,
                                              button_color=SURFACE_HOVER,
                                              button_hover_color=SURFACE_HOVER,
-                                             dropdown_fg_color=SURFACE_ALT,
+                                             dropdown_fg_color=SURFACE_ALT, text_color=TEXT, dropdown_text_color=TEXT,
                                              font=font(11))
         self.passes_menu.set("3")
         self.passes_menu.grid(row=0, column=1, padx=(0, 12))
         ctk.CTkButton(options, text="Shred permanently", width=160, height=32,
-                      fg_color="#3A1A1F", hover_color="#4C2027", text_color=RED,
+                      fg_color=DANGER_SOFT, hover_color=DANGER_HOVER, text_color=RED,
                       font=font(11, "bold"), command=self._shred).grid(row=0, column=2)
         self.shred_status = ctk.CTkLabel(shredder.body, text="", font=font(10),
                                          text_color=MUTED, anchor="w")
@@ -1438,7 +1444,7 @@ class LogsView(BaseView):
                       text_color=TEXT, font=font(11),
                       command=self._export).grid(row=0, column=0, padx=(0, 8))
         ctk.CTkButton(buttons, text="Clear log", width=100, height=30,
-                      fg_color="#3A1A1F", hover_color="#4C2027", text_color=RED,
+                      fg_color=DANGER_SOFT, hover_color=DANGER_HOVER, text_color=RED,
                       font=font(11), command=self._clear).grid(row=0, column=1)
 
         table_card = Card(self.content, "Detections", "Newest first")
@@ -1528,7 +1534,7 @@ class SettingsView(BaseView):
                       command=self._test_vt).grid(row=0, column=2)
         self.vt_enabled = ctk.CTkSwitch(vt.body, text="Enable cloud lookups",
                                         font=font(11), text_color=TEXT,
-                                        progress_color=GREEN, button_color=TEXT)
+                                        progress_color=GREEN, button_color=GLASS_HIGHLIGHT, button_hover_color=GLASS_HIGHLIGHT, fg_color=BORDER)
         self.vt_enabled.grid(row=1, column=1, sticky="w", padx=(8, 0), pady=(10, 0))
         self.vt_status = ctk.CTkLabel(vt.body, text="", font=font(10),
                                       text_color=MUTED, anchor="w", wraplength=700)
@@ -1548,7 +1554,7 @@ class SettingsView(BaseView):
         self.threads_menu = ctk.CTkOptionMenu(
             scan.body, values=["2", "4", "6", "8", "12", "16"], width=90,
             fg_color=SURFACE_ALT, button_color=SURFACE_HOVER,
-            button_hover_color=SURFACE_HOVER, dropdown_fg_color=SURFACE_ALT,
+            button_hover_color=SURFACE_HOVER, dropdown_fg_color=SURFACE_ALT, text_color=TEXT, dropdown_text_color=TEXT,
             font=font(11))
         self.threads_menu.set(str(self.app.cfg.get("scan.worker_threads", 8)))
         self.threads_menu.grid(row=0, column=1, sticky="w", padx=(8, 0))
@@ -1563,13 +1569,13 @@ class SettingsView(BaseView):
         self.deep_scan = ctk.CTkSwitch(scan.body,
                                        text="Deep heuristics, PE analysis and YARA",
                                        font=font(11), text_color=TEXT,
-                                       progress_color=GREEN, button_color=TEXT)
+                                       progress_color=GREEN, button_color=GLASS_HIGHLIGHT, button_hover_color=GLASS_HIGHLIGHT, fg_color=BORDER)
         self.deep_scan.grid(row=2, column=0, columnspan=2, sticky="w", pady=(12, 0))
         if self.app.cfg.get("scan.deep_scan", True):
             self.deep_scan.select()
         self.auto_quarantine = ctk.CTkSwitch(
             scan.body, text="Automatically quarantine malicious files",
-            font=font(11), text_color=TEXT, progress_color=GREEN, button_color=TEXT)
+            font=font(11), text_color=TEXT, progress_color=GREEN, button_color=GLASS_HIGHLIGHT, button_hover_color=GLASS_HIGHLIGHT, fg_color=BORDER)
         self.auto_quarantine.grid(row=3, column=0, columnspan=2, sticky="w", pady=(8, 0))
         if self.app.cfg.get("scan.auto_quarantine", True):
             self.auto_quarantine.select()
@@ -1599,7 +1605,7 @@ class SettingsView(BaseView):
         self.yara_url.grid(row=1, column=1, sticky="ew", padx=(8, 8), pady=(10, 0))
         self.auto_update = ctk.CTkSwitch(
             updates.body, text="Check for signature updates in the background",
-            font=font(11), text_color=TEXT, progress_color=GREEN, button_color=TEXT)
+            font=font(11), text_color=TEXT, progress_color=GREEN, button_color=GLASS_HIGHLIGHT, button_hover_color=GLASS_HIGHLIGHT, fg_color=BORDER)
         self.auto_update.grid(row=2, column=0, columnspan=2, sticky="w", pady=(12, 0))
         if self.app.cfg.get("scheduler.signature_update_enabled", False):
             self.auto_update.select()
@@ -1638,19 +1644,19 @@ class SettingsView(BaseView):
         ui_card.grid(row=3, column=0, sticky="ew", pady=(14, 0))
         self.close_to_tray = ctk.CTkSwitch(
             ui_card.body, text="Keep running in the system tray when the window closes",
-            font=font(11), text_color=TEXT, progress_color=GREEN, button_color=TEXT)
+            font=font(11), text_color=TEXT, progress_color=GREEN, button_color=GLASS_HIGHLIGHT, button_hover_color=GLASS_HIGHLIGHT, fg_color=BORDER)
         self.close_to_tray.grid(row=0, column=0, sticky="w")
         if self.app.cfg.get("ui.close_to_tray", True):
             self.close_to_tray.select()
         self.notifications = ctk.CTkSwitch(
             ui_card.body, text="Show desktop notifications for detections",
-            font=font(11), text_color=TEXT, progress_color=GREEN, button_color=TEXT)
+            font=font(11), text_color=TEXT, progress_color=GREEN, button_color=GLASS_HIGHLIGHT, button_hover_color=GLASS_HIGHLIGHT, fg_color=BORDER)
         self.notifications.grid(row=1, column=0, sticky="w", pady=(8, 0))
         if self.app.cfg.get("ui.show_notifications", True):
             self.notifications.select()
         self.start_minimized = ctk.CTkSwitch(
             ui_card.body, text="Start minimised to the tray",
-            font=font(11), text_color=TEXT, progress_color=GREEN, button_color=TEXT)
+            font=font(11), text_color=TEXT, progress_color=GREEN, button_color=GLASS_HIGHLIGHT, button_hover_color=GLASS_HIGHLIGHT, fg_color=BORDER)
         self.start_minimized.grid(row=2, column=0, sticky="w", pady=(8, 0))
         if self.app.cfg.get("ui.start_minimized", False):
             self.start_minimized.select()
@@ -1694,7 +1700,7 @@ class SettingsView(BaseView):
                       text_color=TEXT, font=font(11),
                       command=self._add_whitelist).grid(row=0, column=0, padx=(0, 8))
         ctk.CTkButton(wl_buttons, text="Remove selected", width=140, height=30,
-                      fg_color="#3A1A1F", hover_color="#4C2027", text_color=RED,
+                      fg_color=DANGER_SOFT, hover_color=DANGER_HOVER, text_color=RED,
                       font=font(11),
                       command=self._remove_whitelist).grid(row=0, column=1)
 
@@ -1714,13 +1720,13 @@ class SettingsView(BaseView):
         self.schedule_type = ctk.CTkOptionMenu(
             top, values=["Quick", "Full", "Custom"], width=90, fg_color=SURFACE_ALT,
             button_color=SURFACE_HOVER, button_hover_color=SURFACE_HOVER,
-            dropdown_fg_color=SURFACE_ALT, font=font(11))
+            dropdown_fg_color=SURFACE_ALT, text_color=TEXT, dropdown_text_color=TEXT, font=font(11))
         self.schedule_type.set("Quick")
         self.schedule_type.grid(row=0, column=2, padx=(0, 8))
         self.schedule_frequency = ctk.CTkOptionMenu(
             top, values=["Daily", "Weekly", "Monthly"], width=100, fg_color=SURFACE_ALT,
             button_color=SURFACE_HOVER, button_hover_color=SURFACE_HOVER,
-            dropdown_fg_color=SURFACE_ALT, font=font(11))
+            dropdown_fg_color=SURFACE_ALT, text_color=TEXT, dropdown_text_color=TEXT, font=font(11))
         self.schedule_frequency.set("Daily")
         self.schedule_frequency.grid(row=0, column=3, padx=(0, 8))
         self.schedule_time = ctk.CTkEntry(top, width=70, height=30, fg_color=SURFACE_ALT,
@@ -1730,7 +1736,7 @@ class SettingsView(BaseView):
         self.schedule_weekday = ctk.CTkOptionMenu(
             top, values=["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"], width=80,
             fg_color=SURFACE_ALT, button_color=SURFACE_HOVER,
-            button_hover_color=SURFACE_HOVER, dropdown_fg_color=SURFACE_ALT,
+            button_hover_color=SURFACE_HOVER, dropdown_fg_color=SURFACE_ALT, text_color=TEXT, dropdown_text_color=TEXT,
             font=font(11))
         self.schedule_weekday.set("Sun")
         self.schedule_weekday.grid(row=0, column=5, padx=(0, 8))
@@ -1759,7 +1765,7 @@ class SettingsView(BaseView):
                       text_color=TEXT, font=font(11),
                       command=self._run_schedule_now).grid(row=0, column=0, padx=(0, 8))
         ctk.CTkButton(schedule_buttons, text="Delete selected", width=140, height=30,
-                      fg_color="#3A1A1F", hover_color="#4C2027", text_color=RED,
+                      fg_color=DANGER_SOFT, hover_color=DANGER_HOVER, text_color=RED,
                       font=font(11),
                       command=self._delete_schedule).grid(row=0, column=1)
 

@@ -3,7 +3,7 @@ Option Explicit
 
 Public Function AddFrame(ByVal parent As Object, ByVal name As String, _
                          ByVal x As Long, ByVal y As Long, ByVal width As Long, _
-                         ByVal height As Long, Optional ByVal color As Long = &H140E0A&) As VB.Frame
+                         ByVal height As Long, Optional ByVal color As Long = COL_BG) As VB.Frame
     Dim control As VB.Frame
     Set control = parent.Controls.Add("VB.Frame", name)
     With control
@@ -22,7 +22,7 @@ End Function
 Public Function AddLabel(ByVal parent As Object, ByVal name As String, ByVal caption As String, _
                          ByVal x As Long, ByVal y As Long, ByVal width As Long, ByVal height As Long, _
                          Optional ByVal size As Single = 9, Optional ByVal bold As Boolean = False, _
-                         Optional ByVal color As Long = &HF3EDE6&, _
+                         Optional ByVal color As Long = COL_TEXT, _
                          Optional ByVal transparent As Boolean = True) As VB.Label
     Dim control As VB.Label
     Set control = parent.Controls.Add("VB.Label", name)
@@ -50,8 +50,8 @@ End Function
 
 Public Function AddButton(ByVal parent As Object, ByVal name As String, ByVal caption As String, _
                           ByVal x As Long, ByVal y As Long, ByVal width As Long, ByVal height As Long, _
-                          Optional ByVal color As Long = &H30241B&, _
-                          Optional ByVal textColor As Long = &HF3EDE6&, _
+                          Optional ByVal color As Long = COL_SURFACE_ALT, _
+                          Optional ByVal textColor As Long = COL_TEXT, _
                           Optional ByVal bold As Boolean = False) As VB.CommandButton
     Dim control As VB.CommandButton
     Set control = parent.Controls.Add("VB.CommandButton", name)
@@ -63,7 +63,11 @@ Public Function AddButton(ByVal parent As Object, ByVal name As String, ByVal ca
         .Height = height
         .Style = 1
         .BackColor = color
-        .ForeColor = textColor
+        If color = COL_ACCENT Then
+            .ForeColor = COL_SURFACE
+        Else
+            .ForeColor = textColor
+        End If
         .Font.Name = "Segoe UI"
         .Font.Size = 9
         .Font.Bold = bold

@@ -36,7 +36,7 @@ VirusTotal hash lookup, shredder, dan cleaner berjalan di dalam APK.
 | Deteksi multi-layer | SHA-256/MD5/SHA1 signature, YARA, heuristik nama file, ekstensi ganda, mismatch ekstensi/isi, entropi, analisis PE (import berbahaya, section W+X, packer, entry point), pola script, LNK, autorun |
 | Database & Updates | Halaman khusus untuk update signature JSON, YARA, dan database ClamAV; status engine, sumber signature, ukuran DB, dan pemeliharaan SQLite |
 | ClamAV Intelligence | Dukungan `freshclam`/`clamscan` bila terpasang, atau unduh `main.cvd`/`daily.cvd` resmi via HTTPS lalu impor hash MD5/SHA1 ke SQLite; impor CVD/CLD lokal dan purge hash |
-| UI baru + ikon | Tema emerald/obsidian, sidebar rail, hero status perlindungan, kartu statistik, ikon aplikasi PNG/ICO untuk window, tray, EXE, dan installer |
+| UI baru + ikon | Tema aqua-glass terang, efek air animasi, sidebar rail, hero status perlindungan, kartu statistik, ikon aplikasi PNG/ICO untuk window, tray, EXE, dan installer |
 | Real-time & Download Guard | watchdog pada Downloads, Desktop, Documents, Temp, Startup, dan folder kustom |
 | Quarantine | Container terenkripsi (XOR keystream + HMAC-SHA256), restore terverifikasi, hapus permanen |
 | VirusTotal | Hash lookup API v3, cache SQLite, rate limiting, upload opsional (opt-in) |
@@ -80,7 +80,7 @@ ANAv/
 ├── ui/
 │   ├── app_window.py        # Window utama, sidebar rail, tray, alert routing, ikon
 │   ├── views.py             # Dashboard, Scan, Quarantine, Shields, Network, Database, Tools, Logs, Settings
-│   └── components.py        # Kartu, tabel, toggle, progress bar, tema emerald
+│   └── components.py        # Kartu kaca, tabel, toggle, progress bar air, tema aqua-glass
 ├── assets/
 │   ├── anav.png             # Ikon aplikasi 512x512
 │   └── anav.ico             # Ikon Windows multi-resolusi
