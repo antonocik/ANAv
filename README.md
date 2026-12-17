@@ -548,9 +548,11 @@ choco install innosetup -y
 "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" installer\AnAV.iss
 ```
 
-Installer per-user dibuat di `dist-installer\AnAV-Setup-1.0.4.exe` dengan
+Installer per-machine dibuat di `dist-installer\AnAV-Setup-1.0.4.exe` dengan
 shortcut Start Menu, opsi shortcut Desktop, dan opsi start dengan Windows.
-Jalankan dari folder yang memiliki akses tulis ke `%APPDATA%\AnAV`.
+Secara default installer menaruh aplikasi di `C:\Program Files\An AV`
+(`{autopf}\An AV`) dan meminta hak administrator. State aplikasi yang dapat
+berubah tetap disimpan di `%APPDATA%\AnAV`, bukan di folder Program Files.
 
 ### Publisher dan code signing
 

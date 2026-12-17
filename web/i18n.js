@@ -211,7 +211,7 @@
     "Deploy / Windows": "Distribusi / Windows",
     "Put the perimeter": "Pasang perimeter",
     "on your machine.": "di mesin Anda.",
-    "Portable EXE, per-user installer, and a signed release trail. Start with the installer; keep the source close.": "EXE portabel, installer per pengguna, dan jejak rilis bertanda tangan. Mulai dengan installer; simpan sumbernya tetap dekat.",
+    "Portable EXE, machine-wide Program Files installer, and a signed release trail. Start with the installer; keep the source close.": "EXE portabel, installer Program Files untuk seluruh mesin, dan jejak rilis bertanda tangan. Mulai dengan installer; simpan sumbernya tetap dekat.",
     "Download installer": "Unduh installer",
     "All releases": "Semua rilis",
     "Latest stable": "Stabil terbaru",
