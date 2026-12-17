@@ -73,7 +73,7 @@ VirusTotal API v3.
   </tr>
   <tr>
     <td width="50%">
-      <img src="docs/screenshots/database.png" alt="Halaman Database and Updates dengan signature dan ClamAV">
+      <img src="docs/screenshots/database.png" alt="Halaman Database and Updates dengan signature lokal, ClamAV, dan Smadav">
       <br><sub><b>Database &amp; Updates</b> — signature lokal, YARA, dan ClamAV intelligence.</sub>
     </td>
     <td width="50%">
