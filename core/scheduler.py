@@ -108,6 +108,7 @@ class ScanScheduler:
             return None
         self._maybe_update_signatures(now)
         self._maybe_update_clamav(now)
+        self._maybe_update_smadav(now)
         return None
 
     def _is_due(self, schedule: Dict[str, Any], now: datetime) -> bool:
@@ -188,6 +189,30 @@ class ScanScheduler:
         result = self.clamav.update()
         self._emit("clamav_update_finished", result=result,
                    message=result.get("message", "ClamAV update finished"))
+
+    def _maybe_update_smadav(self, now: datetime) -> None:
+        if (not self.updater
+                or not self.cfg.get("smadav.auto_update", False)
+                or not self.cfg.get("smadav.hash_list_url", "")):
+            return
+        hours = max(1, int(self.cfg.get("scheduler.signature_update_hours", 24)))
+        last = self.db.get_value("last_smadav_attempt")
+        if last:
+            try:
+                if now - datetime.fromisoformat(str(last)) < timedelta(hours=hours):
+                    return
+            except ValueError:
+                pass
+        self.db.set_value("last_smadav_attempt", now.isoformat())
+        self._emit("smadav_update_started",
+                   message="Updating Smadav hash list in the background")
+        threading.Thread(target=self._run_smadav_update,
+                         name="ScheduledSmadavUpdate", daemon=True).start()
+
+    def _run_smadav_update(self) -> None:
+        result = self.updater.update_smadav()
+        self._emit("smadav_update_finished", result=result,
+                   message=result.get("message", "Smadav update finished"))
 
     def run_now(self, schedule_id: int) -> bool:
         schedules = {int(item["id"]): item for item in self.db.list_schedules()}

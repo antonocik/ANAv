@@ -153,6 +153,7 @@ python=C:\path\to\Python\pythonw.exe
 | Network and IP blacklist | Network | `core/network_monitor.py` |
 | Scheduled scans and updates | Settings | `core/scheduler.py` |
 | ClamAV database update/import | Settings / Database (new) | `core/clamav.py` |
+| Smadav metadata and hash-list import | Database (new) | `core/smadav.py` |
 | Application update check | Settings | `core/app_update.py` |
 | File shredder and junk cleaner | Tools | `core/tools.py` |
 | Detection history | Logs | `database/db_manager.py` |
@@ -165,16 +166,19 @@ the same endpoints are available to a VB6 screen if you add one:
 
 ```text
 GET  /api/clamav.txt            ClamAV engine, database files, imported count
+GET  /api/smadav.txt            Smadav install, .loov metadata, imported count
 GET  /api/app/update/check      latest GitHub release + installer metadata
 POST /api/update/signatures     refresh local JSON signatures
 POST /api/update/yara           refresh YARA rules
 POST /api/update/clamav         start freshclam or CVD download in background
 POST /api/clamav/import         path=<local .cvd/.cld/.hdb/.hsb/...>
 POST /api/clamav/purge          remove imported ClamAV hashes
+POST /api/smadav/import         path=<local JSON/CSV/TXT hash list>
 ```
 
 `/api/update/clamav` returns immediately; poll `/api/clamav.txt` or the event
-stream for `clamav_update_finished`.
+stream for `clamav_update_finished`. `/api/smadav/import` also returns
+immediately; poll `/api/smadav.txt` or wait for `smadav_import_finished`.
 
 ## 6. Safe testing
 

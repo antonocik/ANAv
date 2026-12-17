@@ -125,6 +125,32 @@ class SignatureUpdater:
                 temporary.unlink(missing_ok=True)
 
     # ------------------------------------------------------------------
+    # Smadav
+    # ------------------------------------------------------------------
+    def update_smadav(self, source: Optional[str] = None) -> Dict[str, Any]:
+        """Import a Smadav-compatible hash list from a local path or URL."""
+        from core.smadav import SmadavManager
+
+        source = (source or self.cfg.get("smadav.hash_list_url") or "").strip()
+        if not source:
+            return {"ok": False, "imported": 0,
+                    "message": "No Smadav hash-list source is configured"}
+        suffix = Path(urlparse(source).path).suffix or ".json"
+        temporary: Optional[Path] = None
+        try:
+            temporary = self._fetch(source, suffix)
+            result = SmadavManager(self.db, self.cfg).import_hash_list(temporary)
+            result.setdefault("source", source)
+            return result
+        except Exception as exc:
+            LOGGER.error("Smadav hash-list import failed: %s", exc)
+            return {"ok": False, "imported": 0, "source": source,
+                    "message": f"Smadav import failed: {exc}"}
+        finally:
+            if temporary is not None:
+                temporary.unlink(missing_ok=True)
+
+    # ------------------------------------------------------------------
     # YARA
     # ------------------------------------------------------------------
     def update_yara(self, source: Optional[str] = None) -> Dict[str, Any]:
@@ -181,13 +207,19 @@ class SignatureUpdater:
     def update_all(self) -> Dict[str, Any]:
         signature_result = self.update_signatures()
         yara_result = self.update_yara()
-        ok = signature_result.get("ok") or yara_result.get("ok")
-        messages = [result.get("message", "") for result in (signature_result, yara_result)
+        smadav_result: Optional[Dict[str, Any]] = None
+        if self.cfg.get("smadav.hash_list_url", ""):
+            smadav_result = self.update_smadav()
+        results = [result for result in (signature_result, yara_result, smadav_result)
+                   if result is not None]
+        ok = any(result.get("ok") for result in results)
+        messages = [result.get("message", "") for result in results
                     if result.get("message")]
         return {
             "ok": bool(ok),
             "signatures": signature_result,
             "yara": yara_result,
+            "smadav": smadav_result,
             "message": "; ".join(messages) if messages else "Nothing to update",
         }
 

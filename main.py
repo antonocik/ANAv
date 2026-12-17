@@ -20,6 +20,7 @@ import threading
 import time
 import traceback
 from logging.handlers import RotatingFileHandler
+from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 import config
@@ -185,6 +186,38 @@ def run_update(source: Optional[str] = None, clamav: bool = False) -> int:
     return 0 if result.get("ok") else 1
 
 
+def run_smadav_status() -> int:
+    from core.smadav import SmadavManager
+
+    db, updater, cloud, detector, quarantine, scanner = build_engines()
+    status = SmadavManager(db, config.CONFIG).status()
+    print(f"Smadav installed : {'yes' if status['installed'] else 'no'}")
+    if status["directory"]:
+        print(f"Folder           : {status['directory']}")
+    if status["database"]:
+        print(f"Database         : {status['database']}")
+        print(f"Definitions      : {status['definitions']:,} records")
+        print(f"Hash records     : {status['hash_records']:,}")
+        print(f"Modified         : {status['modified']}")
+    print(f"Imported hashes  : {status['imported']:,}")
+    print(f"Last import      : {status['last_import'] or 'never'}")
+    if status["error"]:
+        print(f"Error            : {status['error']}")
+    print(status["note"])
+    db.close_all()
+    return 0
+
+
+def run_smadav_import(path: str) -> int:
+    from core.smadav import SmadavManager
+
+    db, updater, cloud, detector, quarantine, scanner = build_engines()
+    result = SmadavManager(db, config.CONFIG).import_hash_list(Path(path))
+    print(result.get("message", "Smadav import finished"))
+    db.close_all()
+    return 0 if result.get("ok") else 1
+
+
 # ---------------------------------------------------------------------------
 # System tray
 # ---------------------------------------------------------------------------
@@ -318,6 +351,10 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
                         help="update signatures and YARA rules, then exit")
     parser.add_argument("--update-clamav", action="store_true",
                         help="update the ClamAV database, then exit")
+    parser.add_argument("--smadav-status", action="store_true",
+                        help="show detected Smadav database metadata, then exit")
+    parser.add_argument("--import-smadav", metavar="PATH",
+                        help="import a Smadav hash list (JSON/CSV/TXT), then exit")
     parser.add_argument("--source", default=None,
                         help="local path or URL for --update")
     parser.add_argument("--minimized", action="store_true",
@@ -343,6 +380,10 @@ def main(argv: Optional[List[str]] = None) -> int:
         except Exception:
             pass
 
+    if args.smadav_status:
+        return run_smadav_status()
+    if args.import_smadav:
+        return run_smadav_import(args.import_smadav)
     if args.boot_scan:
         return run_boot_scan()
     if args.update or args.update_clamav:

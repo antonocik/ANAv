@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import Any, Dict, Optional
 
 APP_NAME = "An AV"
-APP_VERSION = "1.0.6"
+APP_VERSION = "1.0.6.1"
 APP_PUBLISHER = "An AV Security"
 APP_TAGLINE = "Layered endpoint security"
 
@@ -232,6 +232,10 @@ DEFAULT_CONFIG: Dict[str, Any] = {
         "update_hours": 24,
         "freshclam_path": "",
         "clamscan_path": "",
+    },
+    "smadav": {
+        "hash_list_url": "",
+        "auto_update": False,
     },
     "scheduler": {
         "enabled": True,
