@@ -335,6 +335,24 @@ h1 em { color: var(--acid); font-style: normal; text-shadow: 0 0 44px rgba(6, 18
 .switch.is-on { background: rgba(8,145,178,.16); border-color: rgba(8,145,178,.4); }
 .switch.is-on span { transform: translateX(17px); background: var(--acid); box-shadow: 0 0 10px rgba(6,182,212,.55); }
 
+/* Desktop app screenshots */
+.screens-section { position: relative; }
+.screens-lede { max-width: 760px; margin: -8px 0 22px; color: var(--muted); font-size: 12px; line-height: 1.65; }
+.screens-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.screen-card { margin: 0; overflow: hidden; border: 1px solid var(--line); border-radius: 14px; background: rgba(255, 255, 255, .58); box-shadow: var(--shadow); transition: border-color .25s ease, transform .25s ease, background .25s ease; }
+.screen-card:hover { border-color: rgba(8,145,178,.3); background: rgba(255, 255, 255, .82); transform: translateY(-2px); }
+.screen-card > a { position: relative; display: block; overflow: hidden; border-bottom: 1px solid var(--line); background: #eafcff; }
+.screen-card img { display: block; width: 100%; height: auto; aspect-ratio: 1280 / 840; object-fit: cover; transition: transform .55s cubic-bezier(.2,.8,.2,1); }
+.screen-card:hover img { transform: scale(1.012); }
+.screen-card > a::after { content: "Open full size"; position: absolute; right: 10px; bottom: 10px; padding: 5px 8px; border: 1px solid rgba(8,145,178,.22); border-radius: 6px; background: rgba(247,254,255,.92); color: var(--emerald); font-family: var(--font-mono); font-size: 8px; opacity: 0; transform: translateY(4px); transition: opacity .2s ease, transform .2s ease; }
+.screen-card:hover > a::after { opacity: 1; transform: none; }
+.screen-card figcaption { display: flex; align-items: center; gap: 10px; padding: 12px 14px; }
+.screen-index { font-family: var(--font-mono); font-size: 8px; color: var(--faint); letter-spacing: .08em; }
+.screen-card figcaption div { display: flex; flex-direction: column; min-width: 0; gap: 1px; }
+.screen-card figcaption strong { font-family: var(--font-display); font-size: 12px; letter-spacing: -.01em; }
+.screen-card figcaption div span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--faint); font-size: 10px; }
+.screen-tag { margin-left: auto; padding: 4px 6px; border: 1px solid var(--line); border-radius: 4px; color: var(--muted); font-family: var(--font-mono); font-size: 7px; letter-spacing: .06em; text-transform: uppercase; white-space: nowrap; }
+
 .telemetry-grid { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, .9fr); gap: 12px; }
 .activity-panel, .feed-panel { min-height: 390px; }
 .segmented { display: inline-flex; padding: 3px; border: 1px solid var(--line); border-radius: 8px; background: rgba(255,255,255,.38); }
@@ -651,6 +669,7 @@ tbody tr.is-removed td { text-decoration: line-through; }
   .metric:nth-child(2) { border-right: 0; }
   .section-head { align-items: flex-start; flex-direction: column; gap: 12px; }
   .section-aside { width: 100%; justify-content: space-between; }
+  .screens-grid { grid-template-columns: 1fr; }
   .footer { flex-direction: column; align-items: flex-start; gap: 8px; }
   .footer-mid { text-align: left; }
 }
