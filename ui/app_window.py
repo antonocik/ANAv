@@ -310,11 +310,12 @@ class AntivirusApp(ctk.CTk):
             footer, text="Administrator" if config.is_admin() else "Standard user",
             font=font(9), text_color=GREEN if config.is_admin() else AMBER, anchor="w")
         self.sidebar_admin.grid(row=3, column=0, sticky="w", padx=12)
-        ctk.CTkButton(footer, text="Quick scan", height=34, corner_radius=9,
-                      fg_color=ACCENT, hover_color=ACCENT_HOVER,
-                      text_color=ON_ACCENT, font=font(10, "bold"),
+        ctk.CTkButton(footer, text="Quick scan", width=118, height=30,
+                      corner_radius=9, fg_color=ACCENT,
+                      hover_color=ACCENT_HOVER, text_color=ON_ACCENT,
+                      font=font(10, "bold"),
                       command=lambda: self.start_scan("quick")).grid(
-            row=4, column=0, sticky="ew", padx=12, pady=(10, 12))
+            row=4, column=0, sticky="w", padx=12, pady=(10, 12))
 
         self.page_container = ctk.CTkFrame(self, fg_color=BG, corner_radius=0)
         self.page_container.grid(row=0, column=1, sticky="nsew", padx=18, pady=18)
