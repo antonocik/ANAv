@@ -388,7 +388,7 @@
       return response.json();
     })
     .then((release) => {
-      releaseVersion.textContent = release.tag_name || "v1.0.3";
+      releaseVersion.textContent = release.tag_name || "v1.0.4";
       releaseState.textContent = release.prerelease ? "Pre-release" : isAndroid ? "Android build" : "Latest stable";
       if (release.published_at) {
         releaseDate.textContent = new Date(release.published_at).toLocaleDateString("en-GB", {
@@ -417,7 +417,7 @@
     if (deployLink) $("span", deployLink).textContent = "Download APK";
     if (topLink) $("span", topLink).textContent = "Get APK";
     if (releaseState) releaseState.textContent = "Android build";
-    assetList.innerHTML = `<a href="https://github.com/antonocik/ANAv/releases/latest" target="_blank" rel="noreferrer"><span>AnAV-1.0.3-android.apk</span><span class="mono">APK</span><svg class="icon" aria-hidden="true"><use href="#i-arrow"></use></svg></a>`;
+    assetList.innerHTML = `<a href="https://github.com/antonocik/ANAv/releases/latest" target="_blank" rel="noreferrer"><span>AnAV-1.0.4-android.apk</span><span class="mono">APK</span><svg class="icon" aria-hidden="true"><use href="#i-arrow"></use></svg></a>`;
 
     const specTag = $(".spec-panel .panel-head > .mono");
     if (specTag) specTag.textContent = "arm64-v8a";
