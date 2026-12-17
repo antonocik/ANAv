@@ -17,6 +17,13 @@ VirusTotal API v3.
 
 ---
 
+## Apa yang baru di 1.0.7
+
+- Tangkapan layar desktop diperbarui untuk antarmuka 1.0.6.1, termasuk kartu
+  Smadav pada halaman Database.
+- Metadata versi aplikasi, installer, frontend VB6, dan situs diselaraskan
+  untuk rilis 1.0.7.
+
 ## Apa yang baru di 1.0.6.1
 
 - Integrasi **Smadav**: halaman Database mendeteksi instalasi Smadav,
@@ -587,7 +594,7 @@ choco install innosetup -y
 "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" installer\AnAV.iss
 ```
 
-Installer per-machine dibuat di `dist-installer\AnAV-Setup-1.0.6.1.exe` dengan
+Installer per-machine dibuat di `dist-installer\AnAV-Setup-1.0.7.exe` dengan
 shortcut Start Menu, opsi shortcut Desktop, dan opsi start dengan Windows.
 Secara default installer menaruh aplikasi di `C:\Program Files\An AV`
 (`{autopf}\An AV`) dan meminta hak administrator. State aplikasi yang dapat

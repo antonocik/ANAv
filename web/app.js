@@ -398,7 +398,7 @@
       return response.json();
     })
     .then((release) => {
-      releaseVersion.textContent = release.tag_name || "v1.0.6.1";
+      releaseVersion.textContent = release.tag_name || "v1.0.7";
       releaseState.textContent = release.prerelease ? t("Pre-release") : isAndroid ? t("Android build") : t("Latest stable");
       releasePublishedAt = release.published_at || null;
       if (releasePublishedAt) releaseDate.textContent = formatReleaseDate(releasePublishedAt);
