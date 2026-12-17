@@ -29,6 +29,7 @@ from core.privacy_guard import PrivacyGuard
 from core.ransomware_shield import RansomwareShield
 from core.realtime import RealtimeMonitor
 from core.scheduler import ScanScheduler
+from core.smadav import SmadavManager
 from core.tools import FileShredder, SystemCleaner
 from core.usb_guard import USBGuard
 from main import build_engines, setup_logging
@@ -129,6 +130,7 @@ class BridgeService:
          self.quarantine, self.scanner) = build_engines()
         self.app_updater = AppUpdater(self.cfg)
         self.clamav = ClamAVManager(self.db, self.cfg, detector=self.detector)
+        self.smadav = SmadavManager(self.db, self.cfg)
         try:
             self.db.purge_old_logs(int(self.cfg.get("logging.keep_days", 60)))
         except Exception:
@@ -341,6 +343,21 @@ class BridgeService:
         threading.Thread(target=runner, name="ClamAVImport", daemon=True).start()
         return True, f"Import started for {candidate.name}"
 
+    def start_smadav_import(self, path: str) -> Tuple[bool, str]:
+        if not path:
+            return False, "No Smadav hash-list path supplied"
+        candidate = Path(path).expanduser()
+        if not candidate.is_file():
+            return False, f"Smadav hash list not found: {path}"
+        def runner() -> None:
+            result = self.smadav.import_hash_list(candidate)
+            self._push_event(
+                "smadav_import_finished",
+                "success" if result.get("ok") else "error",
+                str(result.get("message", "Smadav import finished")))
+        threading.Thread(target=runner, name="SmadavImport", daemon=True).start()
+        return True, f"Import started for {candidate.name}"
+
     def events_since(self, since: int) -> List[Dict[str, Any]]:
         with self._lock:
             return [event for event in self._events if event["id"] > since]
@@ -360,6 +377,7 @@ class BridgeService:
         privacy = self.privacy.status()
         usb_last = self.usb_guard.last_scan or {}
         clamav_status = self.clamav.status()
+        smadav_status = self.smadav.status()
         with self._lock:
             event_last = self._next_event_id - 1
         result = {
@@ -373,6 +391,11 @@ class BridgeService:
             "clamav_engine": clamav_status.get("engine_version", ""),
             "clamav_last_update": clamav_status.get("last_update", ""),
             "clamav_update_running": clamav_status.get("update_running", False),
+            "smadav_hashes": self.db.signature_count("smadav"),
+            "smadav_installed": smadav_status.get("installed", False),
+            "smadav_database": smadav_status.get("database", ""),
+            "smadav_definitions": smadav_status.get("definitions", 0),
+            "smadav_last_import": smadav_status.get("last_import", ""),
             "quarantine": self.db.quarantine_count(),
             "threats": stats.get("total", 0),
             "malicious": stats.get("malicious", 0),
@@ -441,6 +464,8 @@ class BridgeService:
             "yara_url": self.cfg.get("scheduler.yara_update_url", ""),
             "clamav_url": self.cfg.get("clamav.download_url", ""),
             "clamav_auto": self.cfg.get("clamav.auto_update", False),
+            "smadav_url": self.cfg.get("smadav.hash_list_url", ""),
+            "smadav_auto": self.cfg.get("smadav.auto_update", False),
             "update_enabled": self.cfg.get("scheduler.signature_update_enabled", False),
             "update_hours": self.cfg.get("scheduler.signature_update_hours", 24),
             "close_to_tray": self.cfg.get("ui.close_to_tray", True),
@@ -473,6 +498,10 @@ class BridgeService:
                     or "https://database.clamav.net")
         if "clamav_auto" in params:
             cfg.set("clamav.auto_update", as_bool(params["clamav_auto"]))
+        if "smadav_url" in params:
+            cfg.set("smadav.hash_list_url", params["smadav_url"].strip())
+        if "smadav_auto" in params:
+            cfg.set("smadav.auto_update", as_bool(params["smadav_auto"]))
         if "update_enabled" in params:
             cfg.set("scheduler.signature_update_enabled",
                     as_bool(params["update_enabled"]))
@@ -841,6 +870,8 @@ class BridgeHandler(BaseHTTPRequestHandler):
                                whitelist_rows(service)))
             elif path == "/api/clamav.txt":
                 self._send(flatten(service.clamav.status()))
+            elif path == "/api/smadav.txt":
+                self._send(flatten(service.smadav.status()))
             elif path == "/api/tools/junk.txt":
                 junk = service.junk_status(start=as_bool(params.get("start", 0)),
                                            force=as_bool(params.get("force", 0)))
@@ -929,6 +960,8 @@ class BridgeHandler(BaseHTTPRequestHandler):
             count = service.network.load_blacklist()
             service.network.snapshot()
             self._ok(True, f"Loaded {count} blacklist entries")
+        elif path == "/api/smadav/import":
+            self._ok(*service.start_smadav_import(params.get("path", "")))
         elif path == "/api/schedules/add":
             self._ok(*service.add_schedule(params))
         elif path == "/api/schedules/delete":

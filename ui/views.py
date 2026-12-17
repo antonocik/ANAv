@@ -6,6 +6,7 @@ from __future__ import annotations
 import csv
 import os
 import time
+from pathlib import Path
 from tkinter import filedialog, messagebox
 from typing import Any, Dict, List, Optional
 
@@ -501,16 +502,18 @@ class DatabaseView(BaseView):
 
         stats = ctk.CTkFrame(scroll, fg_color="transparent")
         stats.grid(row=0, column=0, sticky="ew")
-        for index in range(4):
+        for index in range(5):
             stats.grid_columnconfigure(index, weight=1, uniform="dbstats")
         self.cards = {
             "local": StatCard(stats, "Local hashes", "0", "bundled + feeds",
                               ACCENT, "\u25C8"),
             "clamav": StatCard(stats, "ClamAV hashes", "0", "imported CVD",
                                GREEN, "\u25C8"),
+            "smadav": StatCard(stats, "Smadav defs", "0", "local .loov",
+                               PURPLE, "\u25C8"),
             "files": StatCard(stats, "CVD files", "0", "database folder",
                               AMBER, "\u25A4"),
-            "last": StatCard(stats, "Last update", "never", "signature engine",
+            "last": StatCard(stats, "Last update", "never", "last import",
                              PURPLE, "\u21BB"),
         }
         for index, card in enumerate(self.cards.values()):
@@ -638,17 +641,31 @@ class DatabaseView(BaseView):
         self.clamav_url.insert(0, str(self.app.cfg.get(
             "clamav.download_url", "https://database.clamav.net")))
         self.clamav_url.grid(row=2, column=1, sticky="ew", padx=(8, 0), pady=3)
+        ctk.CTkLabel(feeds.body, text="Smadav URL", font=font(9), text_color=MUTED,
+                     anchor="w").grid(row=3, column=0, sticky="w", pady=3)
+        self.smadav_url = ctk.CTkEntry(
+            feeds.body, placeholder_text="https://example.com/smadav-hashes.csv",
+            height=30, fg_color=SURFACE_ALT, border_color=BORDER, font=font(10))
+        self.smadav_url.insert(0, str(self.app.cfg.get("smadav.hash_list_url", "")))
+        self.smadav_url.grid(row=3, column=1, sticky="ew", padx=(8, 0), pady=3)
         self.clamav_auto = ctk.CTkSwitch(
             feeds.body, text="Refresh ClamAV with scheduled updates",
             font=font(10), text_color=TEXT, progress_color=ACCENT_BRIGHT,
             button_color=GLASS_HIGHLIGHT, button_hover_color=GLASS_HIGHLIGHT, fg_color=BORDER)
-        self.clamav_auto.grid(row=3, column=0, columnspan=2, sticky="w", pady=(10, 0))
+        self.clamav_auto.grid(row=4, column=0, columnspan=2, sticky="w", pady=(10, 0))
         if self.app.cfg.get("clamav.auto_update", False):
             self.clamav_auto.select()
+        self.smadav_auto = ctk.CTkSwitch(
+            feeds.body, text="Refresh Smadav hash list with scheduled updates",
+            font=font(10), text_color=TEXT, progress_color=ACCENT_BRIGHT,
+            button_color=GLASS_HIGHLIGHT, button_hover_color=GLASS_HIGHLIGHT, fg_color=BORDER)
+        self.smadav_auto.grid(row=5, column=0, columnspan=2, sticky="w", pady=(8, 0))
+        if self.app.cfg.get("smadav.auto_update", False):
+            self.smadav_auto.select()
         ctk.CTkButton(feeds.body, text="Save feeds", height=30, width=120,
                       fg_color=ACCENT, hover_color=ACCENT_HOVER,
                       text_color=ON_ACCENT, font=font(10, "bold"),
-                      command=self._save_feeds).grid(row=4, column=0, sticky="w",
+                      command=self._save_feeds).grid(row=6, column=0, sticky="w",
                                                      pady=(10, 0))
 
         health = Card(right, "Database health", "Storage and signature sources")
@@ -671,6 +688,46 @@ class DatabaseView(BaseView):
                       command=self._vacuum).grid(row=4, column=0, sticky="w",
                                                  pady=(10, 0))
 
+        smadav = Card(right, "Smadav companion",
+                      "Local Smadav metadata and optional hash-list import")
+        smadav.grid(row=2, column=0, sticky="ew", pady=(14, 0))
+        smadav.body.grid_columnconfigure(1, weight=1)
+        self.smadav_labels: Dict[str, ctk.CTkLabel] = {}
+        for index, (key, label) in enumerate([
+                ("status", "Status"), ("database", "Database"),
+                ("definitions", "Definitions"), ("imported", "Imported hashes")]):
+            ctk.CTkLabel(smadav.body, text=label, font=font(10), text_color=MUTED,
+                         anchor="w").grid(row=index, column=0, sticky="w", pady=3)
+            value = ctk.CTkLabel(smadav.body, text="\u2014", font=font(10, "bold"),
+                                 text_color=TEXT, anchor="e", justify="right",
+                                 wraplength=300)
+            value.grid(row=index, column=1, sticky="e", pady=3)
+            self.smadav_labels[key] = value
+        self.smadav_note = ctk.CTkLabel(
+            smadav.body, text="", font=font(9), text_color=MUTED, anchor="w",
+            justify="left", wraplength=330)
+        self.smadav_note.grid(row=4, column=0, columnspan=2, sticky="w",
+                              pady=(6, 0))
+        buttons = ctk.CTkFrame(smadav.body, fg_color="transparent")
+        buttons.grid(row=5, column=0, columnspan=2, sticky="ew", pady=(8, 0))
+        buttons.grid_columnconfigure(0, weight=1)
+        buttons.grid_columnconfigure(1, weight=1)
+        ctk.CTkButton(buttons, text="Import hash list", height=30,
+                      fg_color=ACCENT, hover_color=ACCENT_HOVER,
+                      text_color=ON_ACCENT, font=font(10, "bold"),
+                      command=self.app.import_smadav_dialog).grid(
+            row=0, column=0, sticky="ew", padx=(0, 4))
+        ctk.CTkButton(buttons, text="Open Smadav folder", height=30,
+                      fg_color=SURFACE_ALT, hover_color=SURFACE_HOVER,
+                      text_color=TEXT, font=font(10),
+                      command=self._open_smadav).grid(
+            row=0, column=1, sticky="ew", padx=(4, 0))
+        ctk.CTkButton(buttons, text="Purge imported Smadav hashes", height=28,
+                      fg_color=DANGER_SOFT, hover_color=DANGER_HOVER,
+                      text_color=RED, font=font(9, "bold"),
+                      command=self._purge_smadav).grid(
+            row=1, column=0, columnspan=2, sticky="ew", pady=(6, 0))
+
     def _save_feeds(self) -> None:
         self.app.cfg.update({
             "scheduler.signature_update_url": self.signature_url.get().strip(),
@@ -678,6 +735,8 @@ class DatabaseView(BaseView):
             "clamav.download_url": self.clamav_url.get().strip()
             or "https://database.clamav.net",
             "clamav.auto_update": bool(self.clamav_auto.get()),
+            "smadav.hash_list_url": self.smadav_url.get().strip(),
+            "smadav.auto_update": bool(self.smadav_auto.get()),
         })
         self.app.toast("Database", "Update feed settings saved.", "success")
         self.refresh()
@@ -701,6 +760,22 @@ class DatabaseView(BaseView):
     def _open_folder(self) -> None:
         self.app.open_path(self.app.clamav.database_dir)
 
+    def _purge_smadav(self) -> None:
+        if messagebox.askyesno(
+                "Purge Smadav hashes",
+                "Remove all imported Smadav hash-list signatures from the local "
+                "database?\n\nSmadav.loov and the Smadav installation are not touched."):
+            removed = self.app.smadav.purge_imported()
+            self.app.toast("Smadav", f"Removed {removed:,} imported hashes.", "success")
+            self.refresh()
+
+    def _open_smadav(self) -> None:
+        status = self.app.smadav.status()
+        if status.get("directory"):
+            self.app.open_path(Path(status["directory"]))
+        else:
+            self.app.open_url("https://www.smadav.net/")
+
     def _vacuum(self) -> None:
         self.app.db.vacuum()
         self.app.toast("Database", "SQLite database compacted.", "success")
@@ -711,21 +786,29 @@ class DatabaseView(BaseView):
         local = self.app.db.signature_count()
         imported = int(status.get("imported", 0))
         files = status.get("database_files") or []
+        smadav = self.app.smadav.status()
+        smadav_imported = int(smadav.get("imported", 0))
+        definitions = int(smadav.get("definitions", 0))
         self.cards["local"].update_value(f"{local:,}", "total hashes")
         self.cards["clamav"].update_value(f"{imported:,}", "imported hashes")
+        self.cards["smadav"].update_value(
+            f"{definitions:,}" if definitions else "n/a", "local .loov")
         self.cards["files"].update_value(str(len(files)), "CVD / hash files")
-        last_update = status.get("last_update") or "never"
-        self.cards["last"].update_value(_fmt_ts(last_update) if last_update != "never" else "never",
-                                        "ClamAV import")
-
+        last_update = status.get("last_update") or ""
+        smadav_update = smadav.get("last_import") or ""
+        latest_update = max((value for value in (last_update, smadav_update) if value),
+                            default="never")
+        self.cards["last"].update_value(
+            _fmt_ts(latest_update) if latest_update != "never" else "never",
+            "last import")
         if status.get("update_running"):
             self.status_pill.set("ClamAV update running", AMBER)
-        elif imported:
+        elif imported or smadav_imported:
             self.status_pill.set("Database ready", GREEN)
         elif status.get("available"):
             self.status_pill.set("ClamAV engine detected", AMBER)
         else:
-            self.status_pill.set("ClamAV database not imported", MUTED)
+            self.status_pill.set("Database not imported", MUTED)
 
         self.engine_labels["engine"].configure(
             text=status.get("engine_version") or "not detected",
@@ -759,6 +842,32 @@ class DatabaseView(BaseView):
             self.health_labels["size"].configure(text=human_bytes(size))
         except OSError:
             self.health_labels["size"].configure(text="unknown")
+
+        self.smadav_labels["status"].configure(
+            text="detected" if smadav.get("installed") else "not detected",
+            text_color=GREEN if smadav.get("installed") else MUTED)
+        self.smadav_labels["database"].configure(
+            text=shorten(smadav.get("database") or "not installed", 46))
+        definitions = int(smadav.get("definitions", 0))
+        self.smadav_labels["definitions"].configure(
+            text=f"{definitions:,} records" if definitions else "n/a",
+            text_color=GREEN if definitions else MUTED)
+        self.smadav_labels["imported"].configure(
+            text=f"{smadav_imported:,} hashes",
+            text_color=GREEN if smadav_imported else MUTED)
+        if smadav.get("error"):
+            self.smadav_note.configure(text=shorten(str(smadav["error"]), 120),
+                                       text_color=RED)
+        elif smadav_imported:
+            self.smadav_note.configure(
+                text="Smadav hash list imported. Smadav.loov itself is "
+                     "engine-specific and is not used for detection.",
+                text_color=MUTED)
+        else:
+            self.smadav_note.configure(
+                text="Smadav.loov is engine-specific; import a Smadav hash "
+                     "list to add signatures.",
+                text_color=MUTED)
 
 
 class QuarantineView(BaseView):

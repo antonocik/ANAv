@@ -17,6 +17,16 @@ VirusTotal API v3.
 
 ---
 
+## Apa yang baru di 1.0.6.1
+
+- Integrasi **Smadav**: halaman Database mendeteksi instalasi Smadav,
+  membaca metadata `Smadav.loov`, dan menampilkan jumlah definisi.
+- Impor **hash list Smadav** (JSON/CSV/TXT) ke tabel signature SQLite dengan
+  sumber `smadav`; tersedia lewat GUI, CLI, dan bridge VB6.
+- `Smadav.loov` **tidak** dipakai sebagai daftar hash karena formatnya adalah
+  database terenkripsi khusus engine Smadav. An AV menampilkan penjelasan ini
+  di UI agar tidak menyesatkan.
+
 ## Apa yang baru di 1.0.6
 
 - Memperbaiki crash saat startup GUI karena konstanta warna sidebar belum
@@ -99,6 +109,7 @@ VirusTotal hash lookup, shredder, dan cleaner berjalan di dalam APK.
 | Database & Updates | Halaman khusus untuk update signature JSON, YARA, dan database ClamAV; status engine, sumber signature, ukuran DB, dan pemeliharaan SQLite |
 | Application Update | Tombol **Update app** di sidebar, Settings, dan tray; cek GitHub Releases, bandingkan versi, unduh installer Windows, verifikasi SHA-256 dari `SHA256SUMS.txt`, lalu jalankan installer |
 | ClamAV Intelligence | Dukungan `freshclam`/`clamscan` bila terpasang, atau unduh `main.cvd`/`daily.cvd` resmi via HTTPS lalu impor hash MD5/SHA1 ke SQLite; impor CVD/CLD lokal dan purge hash |
+| Smadav Integration | Deteksi instalasi Smadav, baca metadata `Smadav.loov` (jumlah definisi/nama), impor hash list Smadav JSON/CSV/TXT ke SQLite dengan sumber `smadav`, plus status lewat GUI/CLI/bridge |
 | UI baru + ikon | Tema aqua-glass terang, efek air animasi, sidebar rail, hero status perlindungan, kartu statistik, ikon aplikasi PNG/ICO untuk window, tray, EXE, dan installer |
 | Real-time & Download Guard | watchdog pada Downloads, Desktop, Documents, Temp, Startup, dan folder kustom |
 | Quarantine | Container terenkripsi (XOR keystream + HMAC-SHA256), restore terverifikasi, hapus permanen |
@@ -137,6 +148,7 @@ ANAv/
 │   ├── scheduler.py         # Penjadwalan scan & update
 │   ├── tools.py             # Shredder & junk cleaner
 │   ├── quarantine.py        # Enkripsi, restore, delete
+│   ├── smadav.py            # Metadata .loov & impor hash list Smadav
 │   ├── updater.py           # Update signature/YARA dari file atau URL
 │   └── app_update.py        # Cek release GitHub + unduh installer terverifikasi
 ├── database/
@@ -463,6 +475,8 @@ dipakai dilewati.
 | `network.blacklist_file` | `data/ip_blacklist.txt` | Sumber blacklist |
 | `scheduler.enabled` | true | Aktifkan scheduler |
 | `scheduler.signature_update_enabled` | false | Update signature otomatis |
+| `smadav.hash_list_url` | "" | URL hash list Smadav untuk update otomatis |
+| `smadav.auto_update` | false | Ikutkan Smadav pada update terjadwal |
 | `quarantine.encrypt` | true | Enkripsi container |
 | `quarantine.keep_days` | 30 | Retensi karantina |
 
@@ -523,7 +537,8 @@ Cakupan: signature/EICAR, heuristik ekstensi ganda, executable menyamar,
 whitelist, YARA, quarantine round-trip + deteksi tamper, shredder, cleaner,
 blacklist jaringan, logika scheduler, persistence snapshot, hosts hijack &
 restore, canary deployment & trigger, USB autorun blocking, scan end-to-end,
-dan updater lokal.
+updater lokal, serta parser metadata `.loov` dan impor hash list Smadav
+(JSON/CSV/TXT).
 
 Tes GUI (opsional, Linux headless):
 
@@ -572,7 +587,7 @@ choco install innosetup -y
 "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" installer\AnAV.iss
 ```
 
-Installer per-machine dibuat di `dist-installer\AnAV-Setup-1.0.6.exe` dengan
+Installer per-machine dibuat di `dist-installer\AnAV-Setup-1.0.6.1.exe` dengan
 shortcut Start Menu, opsi shortcut Desktop, dan opsi start dengan Windows.
 Secara default installer menaruh aplikasi di `C:\Program Files\An AV`
 (`{autopf}\An AV`) dan meminta hak administrator. State aplikasi yang dapat
@@ -673,6 +688,52 @@ Halaman **Database** menyediakan:
 Hash ClamAV (MD5/SHA1) dimasukkan ke tabel `signatures` SQLite sehingga
 scanner multi-thread tetap cepat. `freshclam`/`clamscan` bersifat opsional;
 jalur unduh dan impor CVD tetap berfungsi tanpa instalasi ClamAV.
+
+### Database Smadav
+
+Smadav menyimpan definisi di `Smadav.loov`. Format tersebut **bukan** daftar
+hash SHA-256: isinya adalah container terenkripsi dengan tabel record dan
+decision forest yang hanya bisa dipakai oleh engine Smadav. Karena itu An AV:
+
+1. **Mendeteksi instalasi Smadav** di `Program Files\Smadav`,
+   `Program Files (x86)\Smadav`, atau `C:\Smadav`, lalu membaca metadata
+   `.loov` (jumlah record, nama, ukuran, tanggal) untuk ditampilkan di halaman
+   **Database**.
+2. **Mengimpor hash list Smadav** yang Anda miliki/ekspor sendiri dalam format
+   JSON, CSV, atau TXT. Hash SHA-256, SHA-1, dan MD5 diterima dan disimpan
+   dengan sumber `smadav`, sehingga scanner dan real-time guard langsung
+   memakainya.
+3. **Tidak menyalin atau mendistribusikan** file `.loov` maupun definisi
+   Smadav. File `.loov` yang dipilih sebagai hash list akan ditolak dengan
+   penjelasan, bukan dipaksakan menjadi signature yang salah.
+
+Contoh format hash list:
+
+```json
+{"signatures": [
+  {"sha256": "<64 hex>", "name": "Smadav.Example", "severity": "malicious"}
+]}
+```
+
+```csv
+hash,name,severity
+<64 hex>,Smadav.Example,malicious
+```
+
+```text
+<64 hex>	Smadav.Example
+```
+
+Perintah CLI:
+
+```bash
+python main.py --smadav-status
+python main.py --import-smadav C:\path\smadav-hashes.csv
+```
+
+Jika ingin deteksi penuh dengan engine dan definisi Smadav, pasang Smadav
+sebagai scanner pendamping; An AV tetap menjadi lapisan pertama. Jangan
+mengandalkan impor `.loov` sebagai pengganti engine Smadav.
 
 Untuk klien VB6, buka `vb6_frontend\AnAV.vbp`, kompilasi
 `AnAVVB6.exe`, dan letakkan `vb6_frontend\vb6_config.ini` di samping executable.

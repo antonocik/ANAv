@@ -30,6 +30,7 @@ from core.ransomware_shield import RansomwareShield
 from core.realtime import RealtimeMonitor
 from core.scanner import ScanEngine
 from core.scheduler import ScanScheduler
+from core.smadav import SmadavManager
 from core.tools import FileShredder, SystemCleaner
 from core.updater import SignatureUpdater
 from core.usb_guard import USBGuard
@@ -179,6 +180,7 @@ class AntivirusApp(ctk.CTk):
         self.cloud = CloudLookup(self.db, self.cfg)
         self.detector.cloud = self.cloud
         self.clamav = ClamAVManager(self.db, self.cfg, detector=self.detector)
+        self.smadav = SmadavManager(self.db, self.cfg)
         self.quarantine = QuarantineManager(self.db, self.cfg)
         self.scanner = ScanEngine(self.db, self.detector, self.cfg, self.quarantine)
         self.realtime = RealtimeMonitor(self.db, self.detector, self.cfg,
@@ -864,6 +866,26 @@ class AntivirusApp(ctk.CTk):
     def import_signatures(self, path: str) -> None:
         self.run_background(lambda: self.updater.update_signatures(path),
                             on_success=self._update_finished)
+
+    def import_smadav_dialog(self) -> None:
+        path = filedialog.askopenfilename(
+            title="Import Smadav hash list",
+            filetypes=[("Smadav hash lists", "*.json *.csv *.txt *.hash *.md5 *.sha1 *.sha256"),
+                       ("Smadav database", "*.loov"),
+                       ("All files", "*.*")])
+        if path:
+            self.import_smadav(path)
+
+    def import_smadav(self, path: str) -> None:
+        self.toast("Smadav", f"Importing {Path(path).name}...", "info")
+        self.run_background(lambda: self.smadav.import_hash_list(Path(path)),
+                            on_success=self._smadav_finished)
+
+    def _smadav_finished(self, result: Dict[str, Any]) -> None:
+        self.toast("Smadav", result.get("message", ""),
+                   "success" if result.get("ok") else "error")
+        if self.current_view in ("dashboard", "database"):
+            self.views[self.current_view].refresh()
 
     def _update_finished(self, result: Dict[str, Any]) -> None:
         self.toast("Signature update", result.get("message", ""),

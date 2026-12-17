@@ -17,6 +17,7 @@ from pathlib import Path
 
 import pytest
 
+import config
 from config import ConfigManager
 from core.app_update import AppUpdater, _safe_filename, _trusted_download_url, version_key
 from core.clamav import ClamAVManager
@@ -27,6 +28,7 @@ from core.quarantine import QuarantineManager
 from core.ransomware_shield import RansomwareShield
 from core.scanner import ScanEngine
 from core.scheduler import ScanScheduler
+from core.smadav import SmadavManager, decrypt_loov, loov_key, parse_loov
 from core.tools import FileShredder, SystemCleaner
 from core.updater import SignatureUpdater
 from core.usb_guard import USBGuard
@@ -311,6 +313,117 @@ def test_updater_imports_local_file(db: DatabaseManager, cfg: ConfigManager,
     bad = tmp_path / "bad.json"
     bad.write_text("{not json")
     assert updater.update_signatures(str(bad))["ok"] is False
+
+
+def _smadav_hash(value: bytes) -> str:
+    return hashlib.sha256(value).hexdigest()
+
+
+def test_smadav_imports_json_csv_and_text(db: DatabaseManager,
+                                          cfg: ConfigManager,
+                                          tmp_path: Path) -> None:
+    manager = SmadavManager(db, cfg)
+    payloads = [b"smadav-json", b"smadav-csv", b"smadav-text"]
+    hashes = [_smadav_hash(item) for item in payloads]
+
+    json_file = tmp_path / "smadav.json"
+    json_file.write_text(json.dumps({"signatures": [
+        {"sha256": hashes[0], "name": "Smadav.JSON.Test"}]}))
+    result = manager.import_hash_list(json_file)
+    assert result["ok"], result
+    assert db.lookup_signature(hashes[0])["name"] == "Smadav.JSON.Test"
+    assert db.lookup_signature(hashes[0])["source"] == "smadav"
+
+    csv_file = tmp_path / "smadav.csv"
+    csv_file.write_text("hash,name,severity\n"
+                        f"{hashes[1]},Smadav.CSV.Test,malicious\n")
+    assert manager.import_hash_list(csv_file)["ok"]
+
+    text_file = tmp_path / "smadav.txt"
+    text_file.write_text(f"# Smadav export\n{hashes[2]}\tSmadav.Text.Test\n")
+    assert manager.import_hash_list(text_file)["ok"]
+    assert db.signature_count("smadav") == 3
+    assert manager.status()["imported"] == 3
+
+
+def test_smadav_hash_list_is_used_by_detector(db: DatabaseManager,
+                                              cfg: ConfigManager,
+                                              tmp_path: Path) -> None:
+    payload = b"smadav-detectable-payload"
+    sample = tmp_path / "sample.bin"
+    sample.write_bytes(payload)
+    hash_file = tmp_path / "smadav.json"
+    hash_file.write_text(json.dumps({"hashes": [
+        {"hash": _smadav_hash(payload), "name": "Smadav.Detect.Test"}]}))
+    assert SmadavManager(db, cfg).import_hash_list(hash_file)["ok"]
+    detector = Detector(db, cfg)
+    result = detector.scan_file(str(sample))
+    assert result.verdict == "malicious"
+    assert result.engine == "signature"
+    assert result.threat_name == "Smadav.Detect.Test"
+
+
+def test_smadav_rejects_loov_as_hash_list(db: DatabaseManager,
+                                          cfg: ConfigManager,
+                                          tmp_path: Path) -> None:
+    fake = tmp_path / "Smadav.loov"
+    fake.write_bytes(b"loov!" + b"\x00" * 64)
+    result = SmadavManager(db, cfg).import_hash_list(fake)
+    assert result["ok"] is False
+    assert "encrypted" in result["message"].lower()
+    assert db.signature_count("smadav") == 0
+
+
+def test_smadav_updater_and_purge(db: DatabaseManager, cfg: ConfigManager,
+                                  tmp_path: Path) -> None:
+    payload = b"smadav-updater-payload"
+    feed = tmp_path / "smadav.json"
+    feed.write_text(json.dumps({"signatures": [
+        {"hash": _smadav_hash(payload), "name": "Smadav.Updater.Test"}]}))
+    updater = SignatureUpdater(db, cfg)
+    result = updater.update_smadav(str(feed))
+    assert result["ok"], result
+    assert db.signature_count("smadav") == 1
+    assert SmadavManager(db, cfg).purge_imported() == 1
+    assert db.signature_count("smadav") == 0
+
+
+def _smadav_loov_bytes() -> bytes:
+    header = bytearray(0x20)
+    header[:5] = b"loov!"
+    counts = [2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+    for index, count in enumerate(counts):
+        offset = 0x05 + index * 2
+        header[offset:offset + 2] = count.to_bytes(2, "big")
+    body = b"KV\x02FV\x03" + b"\x00" * 16
+    key = loov_key(len(header) + len(body))
+    encrypted = bytes(
+        value ^ (((0x20 + index) & 0xFF) ^ key)
+        for index, value in enumerate(body))
+    return bytes(header) + encrypted
+
+
+def test_smadav_loov_metadata_parser() -> None:
+    data = _smadav_loov_bytes()
+    assert decrypt_loov(data)[0x20:] == b"KV\x02FV\x03" + b"\x00" * 16
+    metadata = parse_loov(data)
+    assert metadata["record_count"] == 2
+    assert metadata["record_classes"] == {"2": 1, "3": 1}
+    assert metadata["consumed"] == len(data)
+
+
+def test_smadav_detects_installation(db: DatabaseManager, cfg: ConfigManager,
+                                     tmp_path: Path, monkeypatch) -> None:
+    program_files = tmp_path / "ProgramFiles"
+    smadav_dir = program_files / "Smadav"
+    smadav_dir.mkdir(parents=True)
+    (smadav_dir / "Smadav.loov").write_bytes(_smadav_loov_bytes())
+    monkeypatch.setattr(config, "IS_WINDOWS", True)
+    monkeypatch.setenv("ProgramFiles", str(program_files))
+    status = SmadavManager(db, cfg).status()
+    assert status["installed"] is True
+    assert status["definitions"] == 2
+    assert status["database"].endswith("Smadav.loov")
 
 
 def test_yara_detects_eicar_without_signature(db: DatabaseManager,
@@ -705,24 +818,29 @@ def test_app_update_version_and_asset_selection(cfg: ConfigManager,
                                                 monkeypatch) -> None:
     assert version_key("v1.0.4") == (1, 0, 4)
     assert version_key("1.0.10") > version_key("1.0.9")
-    assert _safe_filename("../../AnAV-Setup-1.0.7.exe") == "AnAV-Setup-1.0.7.exe"
+    assert _safe_filename("../../AnAV-Setup-1.0.6.1.exe") == "AnAV-Setup-1.0.6.1.exe"
     assert _trusted_download_url("https://github.com/antonocik/ANAv/releases")
     assert not _trusted_download_url("http://github.com/antonocik/ANAv/releases")
     assert not _trusted_download_url("https://example.com/AnAV-Setup.exe")
 
+    version_parts = [int(part) for part in config.APP_VERSION.split(".")]
+    version_parts[-1] += 1
+    next_version = ".".join(str(part) for part in version_parts)
+    tag = f"v{next_version}"
+    installer = f"AnAV-Setup-{next_version}.exe"
     releases = [{
-        "tag_name": "v1.0.7",
+        "tag_name": tag,
         "draft": False,
         "prerelease": False,
-        "html_url": "https://github.com/antonocik/ANAv/releases/tag/v1.0.7",
+        "html_url": f"https://github.com/antonocik/ANAv/releases/tag/{tag}",
         "published_at": "2026-12-17T00:00:00Z",
         "body": "Security fixes",
         "assets": [
-            {"name": "AnAV-Setup-1.0.7.exe",
-             "browser_download_url": "https://github.com/antonocik/ANAv/releases/download/v1.0.7/AnAV-Setup-1.0.7.exe",
+            {"name": installer,
+             "browser_download_url": f"https://github.com/antonocik/ANAv/releases/download/{tag}/{installer}",
              "size": 1024, "digest": "sha256:" + "a" * 64},
             {"name": "SHA256SUMS.txt",
-             "browser_download_url": "https://github.com/antonocik/ANAv/releases/download/v1.0.7/SHA256SUMS.txt",
+             "browser_download_url": f"https://github.com/antonocik/ANAv/releases/download/{tag}/SHA256SUMS.txt",
              "size": 100},
         ],
     }]
@@ -740,6 +858,6 @@ def test_app_update_version_and_asset_selection(cfg: ConfigManager,
     result = AppUpdater(cfg).check()
     assert result["ok"] is True
     assert result["available"] is True
-    assert result["latest"] == "v1.0.7"
-    assert result["installer_name"] == "AnAV-Setup-1.0.7.exe"
+    assert result["latest"] == tag
+    assert result["installer_name"] == installer
     assert result["installer_sha256"] == "a" * 64
