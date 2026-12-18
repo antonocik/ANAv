@@ -9,11 +9,6 @@ VirusTotal API v3.
 
 > **Android APK:** [AnAV-1.1.0-android.apk](https://github.com/antonocik/ANAv/releases/download/v1.0.4/AnAV-1.1.0-android.apk) — dashboard companion untuk Android 7.0+.
 
-> **Disclaimer keamanan**: ini adalah proyek pertahanan yang bersifat edukatif
-> dan operasional terbatas. Aplikasi ini bukan pengganti antivirus komersial
-> bersertifikat, tidak memiliki driver kernel, dan tidak dapat menjamin deteksi
-> 100%. Gunakan hanya pada sistem yang Anda miliki atau yang Anda berwenang
-> mengelolanya.
 
 ---
 
