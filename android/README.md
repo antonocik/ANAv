@@ -110,6 +110,29 @@ Jangan commit keystore atau password. File tersebut sudah dikecualikan oleh
 agar APK tetap dapat dipasang untuk pengujian; gunakan keystore produksi untuk
 distribusi.
 
+### Penandatanganan di CI
+
+Workflow `android-build.yml` membaca keystore dari **secret** dan menerima dua
+format:
+
+- path file di runner, atau
+- isi keystore **base64** (cara yang dipakai GitHub Secrets):
+
+```bash
+base64 -w0 anav-release.jks   # tempel hasilnya ke secret ANAV_KEYSTORE
+```
+
+Secret yang dibutuhkan: `ANAV_KEYSTORE` (base64), `ANAV_KEYSTORE_PASSWORD`,
+`ANAV_KEY_ALIAS`, `ANAV_KEY_PASSWORD`.
+
+Workflow memverifikasi hasilnya dengan `apksigner`. Kalau APK ternyata memakai
+sertifikat `CN=Android Debug` padahal secret sudah diisi, build **gagal** —
+supaya APK debug tidak pernah lagi terbit dengan nama rilis. Kalau secret belum
+diisi, hanya `AnAV-<versi>-debug.apk` yang diunggah ke release.
+
+Sertifikat harus sama dengan rilis sebelumnya (`CN=An AV`); APK dengan
+sertifikat berbeda tidak bisa menimpa aplikasi yang sudah terpasang.
+
 ## Instalasi
 
 ```bash
