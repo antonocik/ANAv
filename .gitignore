@@ -35,3 +35,10 @@ android/*.jks
 android/*.keystore
 android/keystore.properties
 dist-android/
+
+# Rust accelerator build output
+sentinel-core/target/
+sentinel-core/*.so
+sentinel-core/*.pyd
+
+dist-wheels/

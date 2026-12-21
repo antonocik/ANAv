@@ -1,0 +1,19 @@
+[package]
+name = "anav-core"
+version = "1.0.0"
+edition = "2021"
+description = "Parser log berkecepatan tinggi untuk AnAV AI Sentinel"
+license = "MIT"
+
+[lib]
+name = "anav_core"
+crate-type = ["cdylib"]
+
+[dependencies]
+pyo3 = { version = "0.22", features = ["extension-module", "abi3-py39"] }
+regex = "1.10"
+
+[profile.release]
+lto = true
+codegen-units = 1
+opt-level = 3
