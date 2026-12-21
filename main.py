@@ -8,6 +8,7 @@ Headless scan      : python main.py --cli --scan quick
 Custom path scan   : python main.py --cli --scan custom --paths /path/to/target
 Logon scan         : python main.py --boot-scan
 Signature update   : python main.py --update [--source URL_OR_FILE]
+AI Sentinel server : python main.py --sentinel [--sentinel-port 8770]
 """
 
 from __future__ import annotations
@@ -361,10 +362,30 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
                         help="start the GUI hidden in the system tray")
     parser.add_argument("--quiet", action="store_true",
                         help="suppress per-file progress in headless mode")
+    parser.add_argument("--sentinel", action="store_true",
+                        help="jalankan server AI Sentinel (deteksi serangan trafik)")
+    parser.add_argument("--sentinel-host", default="127.0.0.1",
+                        help="alamat bind AI Sentinel (default 127.0.0.1)")
+    parser.add_argument("--sentinel-port", type=int, default=8770,
+                        help="port AI Sentinel (default 8770)")
     parser.add_argument("--verbose", action="store_true", help="enable debug logging")
     parser.add_argument("--version", action="version",
                         version=f"{config.APP_NAME} {config.APP_VERSION}")
     return parser.parse_args(argv)
+
+
+def run_sentinel(host: str, port: int) -> int:
+    """Jalankan server AI Sentinel (butuh requirements-sentinel.txt)."""
+    try:
+        import uvicorn
+    except ImportError:
+        print("AI Sentinel membutuhkan dependensi opsional: "
+              "pip install -r requirements-sentinel.txt")
+        return 2
+    from sentinel.main import app
+
+    uvicorn.run(app, host=host, port=port)
+    return 0
 
 
 def main(argv: Optional[List[str]] = None) -> int:
@@ -388,6 +409,8 @@ def main(argv: Optional[List[str]] = None) -> int:
         return run_boot_scan()
     if args.update or args.update_clamav:
         return run_update(args.source, clamav=args.update_clamav)
+    if args.sentinel:
+        return run_sentinel(args.sentinel_host, args.sentinel_port)
     if args.cli or args.scan:
         scan_type = args.scan or "quick"
         if scan_type == "custom" and not args.paths:

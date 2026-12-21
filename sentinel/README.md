@@ -19,6 +19,13 @@ masuk ke layanan Anda, sehingga keduanya menutup dua sisi serangan yang berbeda.
 
 ## Menjalankan
 
+| Cara | Perintah | Catatan |
+|---|---|---|
+| Modul Python | `python -m sentinel --port 8770` | dari source, butuh `requirements-sentinel.txt` |
+| Entry point An AV | `python main.py --sentinel` | mode yang sama, memakai `config.py` |
+| Windows EXE | `AnAV-Sentinel.exe` | dipasang installer 1.0.8, shortcut Start Menu |
+| Android | tab **Sentinel** di aplikasi 1.1.1 | penampil; mesin tetap di server |
+
 ```bash
 pip install -r requirements-sentinel.txt
 python -m sentinel --port 8770          # http://127.0.0.1:8770
@@ -26,6 +33,13 @@ python -m sentinel --host 0.0.0.0 --port 8770   # akses dari mesin lain
 ```
 
 Port default **8770** dipilih agar tidak bentrok dengan bridge VB6 (8765).
+EXE dikemas dengan PyInstaller (`sentinel_app.py`, `--collect-all sentinel`
+agar dashboard ikut terbawa) dan berjalan sebagai console app supaya log
+terlihat.
+
+Aplikasi Android hanya membaca API-nya. Karena `usesCleartextTraffic` dimatikan,
+pakai HTTPS untuk host LAN; HTTP polos hanya diizinkan untuk `10.0.2.2`,
+`127.0.0.1`, dan `localhost`.
 
 ## Cara AI memutuskan
 

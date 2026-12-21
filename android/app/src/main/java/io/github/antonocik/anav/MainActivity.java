@@ -28,6 +28,7 @@ import io.github.antonocik.anav.core.ScanType;
 import io.github.antonocik.anav.core.StorageUtils;
 import io.github.antonocik.anav.ui.DashboardPage;
 import io.github.antonocik.anav.ui.ScanPage;
+import io.github.antonocik.anav.ui.SentinelPage;
 import io.github.antonocik.anav.ui.SettingsPage;
 import io.github.antonocik.anav.ui.Theme;
 import io.github.antonocik.anav.ui.ThreatsPage;
@@ -48,6 +49,7 @@ public final class MainActivity extends Activity {
     private DashboardPage dashboard;
     private ScanPage scanPage;
     private ThreatsPage threatsPage;
+    private SentinelPage sentinelPage;
     private SettingsPage settingsPage;
     private ExecutorService background;
 
@@ -135,7 +137,8 @@ public final class MainActivity extends Activity {
         addNavItem("Overview", R.drawable.ic_shield, 0);
         addNavItem("Scan", R.drawable.ic_scan, 1);
         addNavItem("Threats", R.drawable.ic_warning, 2);
-        addNavItem("Settings", R.drawable.ic_settings, 3);
+        addNavItem("Sentinel", R.drawable.ic_sentinel, 3);
+        addNavItem("Settings", R.drawable.ic_settings, 4);
 
         setContentView(root);
         updateStatus();
@@ -181,6 +184,12 @@ public final class MainActivity extends Activity {
             }
             page = threatsPage.view();
             threatsPage.refresh();
+        } else if (index == 3) {
+            if (sentinelPage == null) {
+                sentinelPage = new SentinelPage(this);
+            }
+            page = sentinelPage.view();
+            sentinelPage.refresh();
         } else {
             if (settingsPage == null) {
                 settingsPage = new SettingsPage(this, database);
