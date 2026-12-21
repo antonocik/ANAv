@@ -73,10 +73,25 @@ def test_store_falls_back_when_directory_is_read_only(monkeypatch, tmp_path, cap
 def test_startup_failure_message_is_actionable(capsys):
     from sentinel.__main__ import _report_startup_failure
 
-    _report_startup_failure("127.0.0.1", 8770, "address already in use")
+    _report_startup_failure("127.0.0.1", 8770, 1, "address already in use")
     err = capsys.readouterr().err
     assert "--port 8771" in err
     assert "8770" in err
+
+
+def test_import_failure_message_does_not_blame_the_port(capsys):
+    from sentinel.__main__ import _report_startup_failure
+
+    _report_startup_failure("127.0.0.1", 8770, 3, "Could not import module")
+    err = capsys.readouterr().err
+    assert "gagal dimuat" in err
+    assert "--port 8771" not in err
+
+
+def test_main_entry_point_loads_the_app_object():
+    from sentinel.__main__ import _load_app
+
+    assert _load_app().__class__.__name__ == "FastAPI"
 
 
 def test_module_entry_point_exposes_main():

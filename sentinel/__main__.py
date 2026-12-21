@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import os
 import sys
+import traceback
 
 import uvicorn
 
@@ -22,11 +23,22 @@ def _pause_before_close() -> None:
         pass
 
 
-def _report_startup_failure(host: str, port: int, error: object) -> None:
-    print(f"\n[sentinel] gagal membuka http://{host}:{port} — {error}", file=sys.stderr)
-    print(f"[sentinel] kemungkinan port sudah dipakai instance lain. "
-          f"Coba: AnAV-Sentinel.exe --port {port + 1}", file=sys.stderr)
+def _report_startup_failure(host: str, port: int, code: int, error: object) -> None:
+    if code == 3:
+        print(f"\n[sentinel] aplikasi gagal dimuat ({error}).", file=sys.stderr)
+        print("[sentinel] pastikan paket sentinel ikut terpasang; detail ada pada "
+              "traceback di atas.", file=sys.stderr)
+    else:
+        print(f"\n[sentinel] gagal membuka http://{host}:{port} — {error}", file=sys.stderr)
+        print(f"[sentinel] kemungkinan port sudah dipakai instance lain. "
+              f"Coba: AnAV-Sentinel.exe --port {port + 1}", file=sys.stderr)
     _pause_before_close()
+
+
+def _load_app() -> object:
+    from .main import app
+
+    return app
 
 
 def main() -> None:
@@ -39,14 +51,26 @@ def main() -> None:
     print(f"[sentinel] data: {settings.database_path}", flush=True)
     print(f"[sentinel] dashboard: http://{args.host}:{args.port}", flush=True)
 
+    # Objek app diimpor langsung: PyInstaller ikut membawa seluruh paket, dan
+    # kegagalan impor tampil sebagai traceback alih-alih pesan uvicorn yang samar.
+    target: object = "sentinel.main:app"
+    if not args.reload:
+        try:
+            target = _load_app()
+        except Exception:
+            print("\n[sentinel] gagal memuat sentinel.main:", file=sys.stderr)
+            traceback.print_exc()
+            _pause_before_close()
+            raise SystemExit(1)
+
     try:
-        uvicorn.run("sentinel.main:app", host=args.host, port=args.port, reload=args.reload)
+        uvicorn.run(target, host=args.host, port=args.port, reload=args.reload)
     except OSError as error:
-        _report_startup_failure(args.host, args.port, error)
+        _report_startup_failure(args.host, args.port, 1, error)
         raise SystemExit(1) from error
     except SystemExit as error:
         if error.code:
-            _report_startup_failure(args.host, args.port, error)
+            _report_startup_failure(args.host, args.port, int(error.code), error)
         raise
     except KeyboardInterrupt:
         print("\n[sentinel] dihentikan")

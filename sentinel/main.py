@@ -241,7 +241,10 @@ def report() -> str:
 
 @app.get("/", include_in_schema=False)
 def index() -> FileResponse:
+    if not (WEB_DIR / "index.html").is_file():
+        raise HTTPException(status_code=503, detail=f"dashboard tidak ditemukan di {WEB_DIR}")
     return FileResponse(WEB_DIR / "index.html")
 
 
-app.mount("/static", StaticFiles(directory=WEB_DIR), name="static")
+if WEB_DIR.is_dir():
+    app.mount("/static", StaticFiles(directory=WEB_DIR), name="static")

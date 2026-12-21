@@ -12,6 +12,25 @@ VirusTotal API v3.
 
 ---
 
+## Apa yang baru di 1.0.10
+
+- **`AnAV-Sentinel.exe` hasil build sekarang benar-benar jalan.** Build
+  Windows memanggil `pyinstaller` lewat console script, sehingga direktori repo
+  tidak ada di `sys.path` dan `--collect-all sentinel` dilewati dengan
+  peringatan `not a package`. Akibatnya paket `sentinel` tidak ikut dibundel dan
+  uvicorn gagal dengan `Error loading ASGI app. Could not import module
+  "sentinel.main"`. Entry point kini mengimpor objek `app` secara langsung
+  (PyInstaller menelusurinya lewat analisis statis), build menambahkan
+  `--paths .` dan `--add-data "sentinel/web;sentinel/web"`, dan workflow
+  menjalankan EXE hasil build lalu memeriksa `/api/health` serta dashboard
+  sebelum installer dibuat.
+- **Pesan kegagalan start dibedakan.** Exit code 3 (aplikasi gagal dimuat) tidak
+  lagi disarankan "coba `--port` lain"; kasus itu menampilkan traceback impor.
+- **Dashboard aman bila asetnya hilang.** `/static` hanya di-mount saat folder
+  `sentinel/web` ada, dan `/` mengembalikan 503 dengan lokasi yang dicari
+  alih-alih gagal saat impor.
+- Versi aplikasi dan installer naik ke **1.0.10**.
+
 ## Apa yang baru di 1.0.9
 
 - **Dashboard Sentinel didesain ulang.** Satu konsol dengan lima bagian
@@ -703,7 +722,7 @@ choco install innosetup -y
 "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" installer\AnAV.iss
 ```
 
-Installer per-machine dibuat di `dist-installer\AnAV-Setup-1.0.9.exe` dengan
+Installer per-machine dibuat di `dist-installer\AnAV-Setup-1.0.10.exe` dengan
 shortcut Start Menu, opsi shortcut Desktop, dan opsi start dengan Windows.
 Secara default installer menaruh aplikasi di `C:\Program Files\An AV`
 (`{autopf}\An AV`) dan meminta hak administrator. State aplikasi yang dapat
