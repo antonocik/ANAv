@@ -12,6 +12,17 @@ VirusTotal API v3.
 
 ---
 
+## Apa yang baru di 1.0.8
+
+- **AI Sentinel ikut dikirim sebagai `AnAV-Sentinel.exe`.** Installer 1.0.8
+  memasang executable kedua (port 8770) dan shortcut Start Menu
+  **An AV AI Sentinel**. Dari source: `python main.py --sentinel`.
+- **Aplikasi Android 1.1.1 mendapat tab Sentinel.** Tab baru menghubungkan HP
+  ke instance Sentinel (HTTPS) dan menampilkan status perlindungan, jumlah
+  event/ancaman/blokir, akurasi model, penyerang teratas, dan deteksi terbaru.
+- Tes AI Sentinel dijalankan di CI sebelum EXE dibangun, dan `pyflakes` kini
+  juga memeriksa paket `sentinel`.
+
 ## Apa yang baru di 1.0.7
 
 - Tangkapan layar desktop diperbarui untuk antarmuka 1.0.6.1, termasuk kartu
@@ -94,7 +105,8 @@ JSON/ClamAV, karantina AES-GCM, real-time guard, scan media/USB, scan terjadwal,
 VirusTotal hash lookup, shredder, dan cleaner berjalan di dalam APK.
 
 - Kode dan panduan build: [`android/README.md`](android/README.md)
-- APK rilis: aset `AnAV-1.1.0-android.apk` pada halaman Releases
+- APK rilis: aset `AnAV-1.1.1-android.apk` pada halaman Releases
+- Tab **Sentinel** (baru di 1.1.1): penampil untuk instance AI Sentinel di PC/LAN
 - Pengujian aman: gunakan file EICAR, bukan malware nyata
 - Batasan: Android tidak memberi akses registry, hosts, webcam, atau kill proses
   aplikasi lain; fitur yang tidak mungkin tidak ditampilkan sebagai tombol palsu
@@ -112,7 +124,11 @@ anomali per IP — lalu merespons otomatis.
 ```bash
 pip install -r requirements-sentinel.txt
 python -m sentinel --port 8770     # http://127.0.0.1:8770
+python main.py --sentinel          # jalur yang sama lewat entry point An AV
 ```
+
+Di Windows, installer memasang `AnAV-Sentinel.exe` di folder yang sama dengan
+`AnAV.exe`, dengan shortcut Start Menu tersendiri.
 
 Yang bisa langsung dipakai:
 
@@ -203,6 +219,7 @@ ANAv/
 │   ├── signatures.json      # Signature awal (termasuk EICAR)
 │   ├── ip_blacklist.txt     # Contoh blacklist IP/CIDR
 │   └── rules.yar            # Aturan YARA
+├── sentinel_app.py          # Entry point AnAV-Sentinel.exe (PyInstaller)
 ├── sentinel/                # AI Sentinel: deteksi & respons serangan trafik
 │   ├── main.py              # REST API + dashboard (FastAPI)
 │   ├── engine/              # Fitur, aturan, model logistik, anomali, MITRE, responder
@@ -634,6 +651,20 @@ pyinstaller --noconfirm --clean --onefile --windowed --name AnAV ^
   --add-data "data;data" --add-data "assets;assets" main.py
 ```
 
+EXE kedua membungkus server Sentinel (console build, log terlihat):
+
+```bat
+pip install -r requirements-sentinel.txt
+pyinstaller --noconfirm --clean --onefile --console --name AnAV-Sentinel ^
+  --icon "assets\anav.ico" ^
+  --collect-all fastapi --collect-all starlette --collect-all uvicorn ^
+  --collect-all sentinel sentinel_app.py
+```
+
+`--collect-all sentinel` wajib: ia membawa `sentinel/web` (dashboard) ke dalam
+EXE. Hasil: `dist\AnAV-Sentinel.exe`, dijalankan tanpa argumen dan mendengarkan
+`127.0.0.1:8770`; pakai `--host 0.0.0.0` bila perlu diakses dari perangkat lain.
+
 Flag `--version-file` penting: tanpa flag itu EXE tidak membawa metadata
 publisher, company, copyright, dan versi produk. Hasil ada di `dist\AnAV.exe`.
 Untuk membuat installer Windows:
@@ -643,7 +674,7 @@ choco install innosetup -y
 "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" installer\AnAV.iss
 ```
 
-Installer per-machine dibuat di `dist-installer\AnAV-Setup-1.0.7.exe` dengan
+Installer per-machine dibuat di `dist-installer\AnAV-Setup-1.0.8.exe` dengan
 shortcut Start Menu, opsi shortcut Desktop, dan opsi start dengan Windows.
 Secara default installer menaruh aplikasi di `C:\Program Files\An AV`
 (`{autopf}\An AV`) dan meminta hak administrator. State aplikasi yang dapat

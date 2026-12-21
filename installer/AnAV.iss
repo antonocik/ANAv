@@ -3,9 +3,10 @@
 ; The EXE must exist at dist\AnAV.exe before compiling.
 
 #define MyAppName "An AV"
-#define MyAppVersion "1.0.7"
+#define MyAppVersion "1.0.8"
 #define MyAppPublisher "An AV Security"
 #define MyAppExeName "AnAV.exe"
+#define MySentinelExeName "AnAV-Sentinel.exe"
 #define MyAppId "{{7D8E2F0C-6A4B-4C1E-9F3D-2B5A8C7E1D40}"
 
 [Setup]
@@ -49,11 +50,13 @@ Name: "startup"; Description: "Start An AV with Windows"; GroupDescription: "Sta
 
 [Files]
 Source: "..\dist\AnAV.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\dist\AnAV-Sentinel.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\README.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\assets\anav.ico"; DestDir: "{app}\assets"; Flags: ignoreversion
 
 [Icons]
 Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"
+Name: "{group}\{#MyAppName} AI Sentinel"; Filename: "{app}\{#MySentinelExeName}"; WorkingDir: "{app}"
 Name: "{group}\Uninstall {#MyAppName}"; Filename: "{uninstallexe}"
 Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"; Tasks: desktopicon
 
