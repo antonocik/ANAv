@@ -10,6 +10,7 @@ import hashlib
 import io
 import json
 import os
+import sys
 import tarfile
 import time
 from typing import Dict
@@ -512,6 +513,8 @@ def test_persistence_suspicious_entry_heuristic(db: DatabaseManager,
         "command": "C:\\Program Files\\Vendor\\App\\app.exe", "source": "registry"})
 
 
+@pytest.mark.skipif(not sys.platform.startswith("linux"),
+                    reason="memeriksa jalur Linux (_linux_device_users)")
 def test_privacy_trust_matches_display_name(db: DatabaseManager, cfg: ConfigManager,
                                             monkeypatch) -> None:
     pytest.importorskip("psutil")
