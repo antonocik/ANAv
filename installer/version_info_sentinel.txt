@@ -15,12 +15,12 @@ VSVersionInfo(
         StringStruct('CompanyName', 'An AV Security'),
         StringStruct('Publisher', 'An AV Security'),
         StringStruct('FileDescription', 'An AV AI Sentinel traffic defense'),
-        StringStruct('FileVersion', '1.0.8'),
+        StringStruct('FileVersion', '1.0.9'),
         StringStruct('InternalName', 'AnAV-Sentinel'),
         StringStruct('LegalCopyright', 'Copyright (c) 2026 An AV Security'),
         StringStruct('OriginalFilename', 'AnAV-Sentinel.exe'),
         StringStruct('ProductName', 'An AV AI Sentinel'),
-        StringStruct('ProductVersion', '1.0.8')
+        StringStruct('ProductVersion', '1.0.9')
       ])
     ]),
     VarFileInfo([VarStruct('Translation', [1033, 1200])])

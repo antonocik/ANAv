@@ -1,4 +1,5 @@
 import os
+import sys
 from dataclasses import dataclass
 
 
@@ -23,6 +24,31 @@ def _env_bool(name: str, default: bool) -> bool:
     return raw.strip().lower() in {"1", "true", "yes", "on"}
 
 
+def user_data_dir() -> str:
+    r"""Folder tulis-per-user.
+
+    EXE dipasang di ``C:\Program Files\An AV`` dan shortcut berjalan dengan
+    working directory folder itu, yang tidak bisa ditulis user biasa. Menyimpan
+    SQLite di sana membuat proses gagal start, jadi state selalu ditaruh di
+    folder milik user.
+    """
+    override = os.environ.get("SENTINEL_DATA_DIR")
+    if override:
+        return os.path.abspath(os.path.expanduser(override))
+    if os.name == "nt":
+        base = os.environ.get("LOCALAPPDATA") or os.environ.get("APPDATA")
+        if base:
+            return os.path.join(base, "AnAV")
+    elif sys.platform == "darwin":
+        return os.path.expanduser("~/Library/Application Support/AnAV")
+    base = os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share")
+    return os.path.join(base, "anav")
+
+
+def default_database_path() -> str:
+    return os.environ.get("SENTINEL_DB") or os.path.join(user_data_dir(), "sentinel.db")
+
+
 @dataclass
 class Settings:
     risk_block_threshold: float = _env_float("SENTINEL_BLOCK_THRESHOLD", 0.85)
@@ -35,7 +61,7 @@ class Settings:
     model_learning_rate: float = _env_float("SENTINEL_LEARNING_RATE", 0.05)
     simulator_enabled: bool = _env_bool("SENTINEL_SIMULATOR", True)
     simulator_interval: float = _env_float("SENTINEL_SIM_INTERVAL", 1.2)
-    database_path: str = os.environ.get("SENTINEL_DB", "data/sentinel.db")
+    database_path: str = default_database_path()
 
 
 settings = Settings()

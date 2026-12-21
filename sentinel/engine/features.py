@@ -50,7 +50,15 @@ AUTH_PATHS = ("/login", "/signin", "/auth", "/session", "/wp-login", "/ssh",
               "/admin/login", "/api/login", "/oauth/token")
 
 
+try:  # akselerator opsional
+    from anav_core import shannon_entropy as _rust_entropy
+except ImportError:  # pragma: no cover
+    _rust_entropy = None
+
+
 def shannon_entropy(text: str) -> float:
+    if _rust_entropy is not None:
+        return _rust_entropy(text)
     if not text:
         return 0.0
     counts: dict[str, int] = {}

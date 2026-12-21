@@ -12,6 +12,31 @@ VirusTotal API v3.
 
 ---
 
+## Apa yang baru di 1.0.9
+
+- **Dashboard Sentinel didesain ulang.** Satu konsol dengan lima bagian
+  (Ringkasan, Deteksi, Blokir, Aturan & MITRE, Uji & setelan), tema gelap dan
+  terang, grafik trafik 30 menit dengan tooltip, panel analisis per deteksi
+  (skor, narasi, MITRE, kontribusi fitur), toast, empty state, dan pintasan
+  papan tombol. Tata letak responsif sampai 360 px sehingga nyaman dipakai di
+  WebView Android.
+- **Akselerator Rust untuk jalur ingest.** `sentinel-core/` (PyO3, modul
+  `anav_core`) memecah baris log dan menghitung entropi payload; pada 4.800
+  baris campuran hasilnya ±3,8× lebih cepat (12 ms vs 48 ms). Bila modul belum
+  dibangun, Sentinel otomatis memakai jalur Python; paritas keduanya diuji.
+- **Rilis lebih cepat terlihat.** Dashboard dan asetnya dikirim dengan
+  `Cache-Control: no-cache` agar pembaruan UI tidak tertahan cache browser, dan
+  `/api/simulate` kini mengirim katalog skenario supaya dashboard tidak
+  menebak nama skenario.
+- **Perbaikan `AnAV-Sentinel.exe` yang gagal start setelah dipasang.** Database
+  dulu `data/sentinel.db` relatif; karena installer memasang ke
+  `C:\Program Files\An AV` dan shortcut memakai folder itu sebagai working
+  directory, pembuatan folder gagal untuk user biasa. State kini disimpan di
+  `%LOCALAPPDATA%\AnAV`, dengan cadangan otomatis di folder temp bila path
+  utama tidak bisa ditulis. Pesan gagal bind port juga lebih jelas dan jendela
+  console tidak langsung menutup saat error.
+- Versi aplikasi dan installer naik ke **1.0.9**.
+
 ## Apa yang baru di 1.0.8
 
 - **AI Sentinel ikut dikirim sebagai `AnAV-Sentinel.exe`.** Installer 1.0.8
@@ -223,16 +248,20 @@ ANAv/
 ├── sentinel/                # AI Sentinel: deteksi & respons serangan trafik
 │   ├── main.py              # REST API + dashboard (FastAPI)
 │   ├── engine/              # Fitur, aturan, model logistik, anomali, MITRE, responder
-│   ├── ingest.py            # Parser log nginx/sshd/sudo/JSON
+│   ├── ingest.py            # Parser log nginx/sshd/sudo/JSON (Rust, fallback Python)
 │   ├── simulator.py         # Kampanye serangan sintetis
 │   ├── store.py             # Buffer, agregasi, persistensi SQLite
 │   └── web/                 # Dashboard (HTML/CSS/JS, tanpa CDN)
+├── sentinel-core/           # Akselerator Rust (PyO3): parser log + entropi
+│   └── src/lib.rs           # Modul anav_core untuk sentinel/ingest.py
 ├── vb6_frontend/            # Klien native VB6 (opsional)
 └── tests/
     ├── test_core.py         # 44 tes fungsional
     ├── test_sentinel_engine.py
     ├── test_sentinel_api.py
-    └── test_sentinel_enforcement.py
+    ├── test_sentinel_enforcement.py
+    ├── test_dashboard_ui.py     # Kontrak dashboard: bagian, aset, cache, API
+    └── test_rust_parity.py      # Rust vs Python (dilewati tanpa anav_core)
 ```
 
 Catatan: `core/updater.py` menangani update signature/YARA, sedangkan
@@ -674,7 +703,7 @@ choco install innosetup -y
 "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" installer\AnAV.iss
 ```
 
-Installer per-machine dibuat di `dist-installer\AnAV-Setup-1.0.8.exe` dengan
+Installer per-machine dibuat di `dist-installer\AnAV-Setup-1.0.9.exe` dengan
 shortcut Start Menu, opsi shortcut Desktop, dan opsi start dengan Windows.
 Secara default installer menaruh aplikasi di `C:\Program Files\An AV`
 (`{autopf}\An AV`) dan meminta hak administrator. State aplikasi yang dapat

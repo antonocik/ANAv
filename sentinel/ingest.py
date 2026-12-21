@@ -6,6 +6,13 @@ from datetime import datetime, timezone
 
 from .models import Event
 
+try:  # akselerator opsional, dibangun dari sentinel-core/
+    from anav_core import parse_lines as _rust_parse_lines
+except ImportError:  # pragma: no cover - jalur murni Python
+    _rust_parse_lines = None
+
+RUST_AVAILABLE = _rust_parse_lines is not None
+
 COMBINED = re.compile(
     r'^(?P<ip>\S+) \S+ \S+ \[(?P<ts>[^\]]+)\] "(?P<method>[A-Z]+) (?P<path>[^"]*?) '
     r'HTTP/[\d.]+" (?P<status>\d{3}) (?P<bytes>\S+)(?: "[^"]*" "(?P<ua>[^"]*)")?'
@@ -116,8 +123,65 @@ def parse_line(line: str, source: str = "log") -> Event | None:
     return None
 
 
+def _event_from_record(record: dict, source: str) -> Event | None:
+    """Ubah satu record dari anav_core menjadi Event, dengan aturan yang sama
+    seperti `parse_line`."""
+    kind = record.get("kind")
+    if kind == "http":
+        return Event(
+            ts=_ts(record.get("ts")),
+            ip=record["ip"],
+            method=record["method"],
+            path=record["path"],
+            status=int(record.get("status") or 0),
+            bytes_out=int(record.get("bytes_out") or 0),
+            user_agent=record.get("user_agent") or "",
+            source=source,
+        )
+    if kind == "auth":
+        return Event(
+            ts=_ts(record.get("ts")),
+            ip=record["ip"],
+            method="POST",
+            path="/login",
+            status=401,
+            user=record.get("user"),
+            service="auth",
+            source=source,
+        )
+    if kind == "sudo":
+        return Event(
+            ts=_ts(record.get("ts")),
+            ip="127.0.0.1",
+            method="POST",
+            path=f"/sudo?cmd={record.get('cmd', '')[:120]}",
+            status=200,
+            user=record.get("user"),
+            service="auth",
+            source=source,
+        )
+    if kind == "plain":
+        return Event(ip=record["ip"], path=record.get("path") or "/", source=source)
+    if kind == "json":
+        # JSON punya banyak alias kunci; biarkan satu implementasi Python
+        # menanganinya supaya tidak ada dua sumber kebenaran.
+        return parse_line(record.get("raw", ""), source)
+    return None
+
+
 def parse_lines(text: str, source: str = "log") -> tuple[list[Event], int]:
-    events: list[Event] = []
+    if _rust_parse_lines is not None:
+        records, skipped = _rust_parse_lines(text, source)
+        events: list[Event] = []
+        for record in records:
+            event = _event_from_record(record, source)
+            if event is None:
+                skipped += 1
+            else:
+                events.append(event)
+        return events, skipped
+
+    events = []
     skipped = 0
     for line in text.splitlines():
         event = parse_line(line, source)

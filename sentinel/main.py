@@ -32,6 +32,15 @@ async def lifespan(app: FastAPI):
 app = FastAPI(title="ANAv AI Sentinel", version="1.0.0", lifespan=lifespan)
 
 
+@app.middleware("http")
+async def revalidate_dashboard(request, call_next):
+    """Dashboard ikut berubah setiap rilis; jangan biarkan browser memakai salinan lama."""
+    response = await call_next(request)
+    if request.url.path == "/" or request.url.path.startswith("/static/"):
+        response.headers["Cache-Control"] = "no-cache, must-revalidate"
+    return response
+
+
 @app.get("/api/health")
 def health() -> dict:
     return {"status": "ok", "version": app.version,
@@ -184,7 +193,7 @@ def simulate_stop() -> dict:
 
 @app.get("/api/simulate")
 def simulate_status() -> dict:
-    return simulator.status()
+    return {**simulator.status(), "scenarios": list(SCENARIOS)}
 
 
 @app.post("/api/config")

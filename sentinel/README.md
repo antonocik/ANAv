@@ -23,7 +23,7 @@ masuk ke layanan Anda, sehingga keduanya menutup dua sisi serangan yang berbeda.
 |---|---|---|
 | Modul Python | `python -m sentinel --port 8770` | dari source, butuh `requirements-sentinel.txt` |
 | Entry point An AV | `python main.py --sentinel` | mode yang sama, memakai `config.py` |
-| Windows EXE | `AnAV-Sentinel.exe` | dipasang installer 1.0.8, shortcut Start Menu |
+| Windows EXE | `AnAV-Sentinel.exe` | dipasang installer 1.0.9, shortcut Start Menu |
 | Android | tab **Sentinel** di aplikasi 1.1.1 | penampil; mesin tetap di server |
 
 ```bash
@@ -40,6 +40,57 @@ terlihat.
 Aplikasi Android hanya membaca API-nya. Karena `usesCleartextTraffic` dimatikan,
 pakai HTTPS untuk host LAN; HTTP polos hanya diizinkan untuk `10.0.2.2`,
 `127.0.0.1`, dan `localhost`.
+
+## Dashboard
+
+Dashboard adalah satu halaman dengan lima bagian, tanpa build step dan tanpa
+CDN — asetnya dilayani dari `sentinel/web/`.
+
+| Bagian | Isi |
+|---|---|
+| Ringkasan | status perlindungan, 4 KPI, grafik event/ancaman 30 menit, penyerang teratas, deteksi terbaru, sebaran verdict, bobot model |
+| Deteksi | tabel yang bisa disaring severity dan dicari; klik baris membuka panel analisis |
+| Blokir | daftar IP aktif, blokir manual, jejak audit, ekspor nginx/daftar IP |
+| Aturan & MITRE | 17 aturan dengan severity + matriks teknik ATT&CK yang teramati |
+| Uji & setelan | ingest log, simulasi serangan, ambang blokir/alert |
+
+Detail deteksi menampilkan skor risiko/model/aturan, narasi AI, rekomendasi
+tindakan, aturan yang cocok beserta teknik MITRE, kontribusi tiap fitur, dan
+tombol blokir / konfirmasi / false positive.
+
+Hal-hal yang membuatnya nyaman dipakai harian:
+
+- **Tema gelap dan terang**, tersimpan di `localStorage`.
+- **Pembaruan otomatis 4 detik** dengan tombol Live untuk menjeda; polling
+  berhenti saat tab tidak aktif.
+- **Pintasan papan tombol**: `g`+`1`–`5` pindah bagian, `/` cari, `j`/`k`
+  navigasi baris, `Enter` buka detail, `b` blokir, `c` konfirmasi,
+  `x` false positive, `r` muat ulang, `t` tema, `?` daftar pintasan.
+- **Responsif sampai 360 px**; di layar sempit navigasi menjadi bar bawah
+  (dipakai juga oleh WebView Android).
+- Empty state dan toast berbahasa Indonesia, fokus keyboard terlihat, dan
+  animasi dimatikan bila `prefers-reduced-motion` aktif.
+
+## Akselerator Rust
+
+`sentinel-core/` berisi modul PyO3 bernama `anav_core` yang menangani dua
+pekerjaan mekanis di jalur panas: memecah baris log menjadi field terstruktur
+dan menghitung entropi payload. Python tetap memegang aturan, model, API, dan
+seluruh keputusan.
+
+```bash
+pip install maturin
+maturin build --release --manifest-path sentinel-core/Cargo.toml --out dist-wheels
+pip install dist-wheels/*.whl
+python -c "import anav_core; print(anav_core.__version__)"
+```
+
+Tanpa modul itu semuanya tetap berjalan: `sentinel/ingest.py` dan
+`features.py` memakai `try: import anav_core` lalu jatuh ke implementasi
+Python. Pada 4.800 baris log campuran, parser Rust ±3,8× lebih cepat
+(12 ms vs 48 ms). `tests/test_rust_parity.py` memastikan kedua jalur
+menghasilkan event yang identik, dan CI Windows membangun modul sebelum
+mengemas `AnAV-Sentinel.exe`.
 
 ## Cara AI memutuskan
 
@@ -137,18 +188,43 @@ ke `ipset`/`nftables` sesuai kebijakan Anda.
 | `SENTINEL_BLOCK_MINUTES` | `15` | Durasi blokir otomatis |
 | `SENTINEL_LEARNING_RATE` | `0.05` | Laju belajar umpan balik |
 | `SENTINEL_SIMULATOR` | `true` | Simulator trafik untuk demo/uji |
-| `SENTINEL_DB` | `data/sentinel.db` | Lokasi SQLite |
+| `SENTINEL_DB` | `%LOCALAPPDATA%\AnAV\sentinel.db` | Lokasi SQLite (Linux/macOS: `~/.local/share/anav/`) |
+| `SENTINEL_DATA_DIR` | — | Folder state alternatif bila `SENTINEL_DB` tidak diset |
 
 ## Tes
 
 ```bash
-python -m pytest tests/test_sentinel_engine.py tests/test_sentinel_api.py \
-                 tests/test_sentinel_enforcement.py -q
+python -m pytest tests -q                      # semua
+python -m pytest tests -q -k "not rust"        # tanpa toolchain Rust
 ```
 
-31 tes: deteksi SQLi/brute force/eksfiltrasi/ransomware, **nol alarm palsu**
+98 tes: deteksi SQLi/brute force/eksfiltrasi/ransomware, **nol alarm palsu**
 pada trafik normal, guardrail aturan, pembelajaran online, baseline anomali,
-parser log, dan seluruh endpoint API.
+parser log, seluruh endpoint API, kontrak dashboard (bagian wajib, aset,
+header cache), dan paritas parser Rust vs Python.
+
+## Jika `AnAV-Sentinel.exe` gagal start
+
+Versi 1.0.8 menyimpan SQLite di `data/sentinel.db` relatif terhadap working
+directory. Karena installer memasang ke `C:\Program Files\An AV` dan shortcut
+Start Menu memakai folder itu sebagai working directory, `os.makedirs("data")`
+gagal untuk user biasa dan proses mati sebelum melayani HTTP. Sejak 1.0.9
+state disimpan di `%LOCALAPPDATA%\AnAV\sentinel.db`, dan `Store` tetap hidup
+dengan database cadangan di folder temp bila path utama tidak bisa ditulis.
+
+Langkah diagnosa:
+
+```bat
+rem jalankan dari cmd agar pesan error tidak hilang bersama jendela
+"C:\Program Files\An AV\AnAV-Sentinel.exe" --port 8770
+```
+
+| Gejala | Penyebab | Tindakan |
+|---|---|---|
+| `PermissionError: [Errno 13] ... 'data'` | versi lama, folder read-only | perbarui ke 1.0.9 atau set `SENTINEL_DB=%LOCALAPPDATA%\AnAV\sentinel.db` |
+| `error while attempting to bind on address` | port 8770 dipakai proses lain | tutup instance sebelumnya atau `--port 8771` |
+| Jendela langsung menutup tanpa pesan | crash saat start | jalankan dari `cmd`; sejak 1.0.9 pesan fatal berhenti dan menunggu Enter |
+| Windows SmartScreen / antivirus memblokir | EXE belum ditandatangani | More info → Run anyway, atau pakai installer bertanda tangan |
 
 ## Batasan
 
