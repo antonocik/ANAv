@@ -9,12 +9,28 @@ real-time dijalankan oleh kode Java di dalam APK.
 | Item | Nilai |
 |---|---|
 | Package | `io.github.antonocik.anav` |
-| Versi | `1.1.0` (`versionCode 4`) |
+| Versi | `1.1.1` (`versionCode 5`) |
 | Min SDK | 24 (Android 7.0) |
 | Target SDK | 35 |
 | UI | Native Android view, tema gelap, tanpa WebView |
 | Mesin | Hash SHA-256, heuristik file, analisis APK/DEX, signature JSON, ClamAV hash DB |
 | Penyimpanan | SQLite lokal + SharedPreferences |
+
+## Tab Sentinel (penampil, bukan mesin)
+
+Tab **Sentinel** menghubungkan aplikasi ke instance AI Sentinel yang berjalan di
+PC/server (`sentinel/` di repo ini, atau `AnAV-Sentinel.exe`). Tab ini hanya
+membaca REST API-nya: status perlindungan, jumlah event/ancaman/blokir, akurasi
+model, penyerang teratas, dan deteksi terbaru beserta nama aturan.
+
+- URL disimpan di `SharedPreferences` (`sentinel_url`), default kosong.
+- Mesin deteksi tetap di sisi server; APK tidak menjalankan model Python.
+- `usesCleartextTraffic` tetap `false`. HTTP polos hanya diizinkan untuk
+  `10.0.2.2`, `127.0.0.1`, dan `localhost` lewat
+  `res/xml/network_security_config.xml`. Untuk host LAN, jalankan Sentinel
+  dengan TLS (`uvicorn --ssl-keyfile ...`) atau tambahkan host tersebut ke file
+  itu secara sadar.
+- Port Sentinel default 8770; jangan diekspos ke internet publik.
 
 ## Fitur yang berjalan di perangkat
 

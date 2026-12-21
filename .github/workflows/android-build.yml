@@ -55,10 +55,10 @@ jobs:
       - name: Name artifacts
         run: |
           mkdir -p dist-android
-          cp android/app/build/outputs/apk/release/app-release.apk dist-android/AnAV-1.1.0-android.apk
-          cp android/app/build/outputs/apk/debug/app-debug.apk dist-android/AnAV-1.1.0-debug.apk
+          cp android/app/build/outputs/apk/release/app-release.apk dist-android/AnAV-1.1.1-android.apk
+          cp android/app/build/outputs/apk/debug/app-debug.apk dist-android/AnAV-1.1.1-debug.apk
           cd dist-android
-          sha256sum AnAV-1.1.0-android.apk AnAV-1.1.0-debug.apk > SHA256SUMS-ANDROID.txt
+          sha256sum AnAV-1.1.1-android.apk AnAV-1.1.1-debug.apk > SHA256SUMS-ANDROID.txt
           cat SHA256SUMS-ANDROID.txt
 
       - name: Upload APK artifacts
@@ -66,7 +66,7 @@ jobs:
         with:
           name: AnAV-android
           path: |
-            dist-android/AnAV-1.1.0-android.apk
-            dist-android/AnAV-1.1.0-debug.apk
+            dist-android/AnAV-1.1.1-android.apk
+            dist-android/AnAV-1.1.1-debug.apk
             dist-android/SHA256SUMS-ANDROID.txt
           if-no-files-found: error

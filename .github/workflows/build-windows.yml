@@ -38,13 +38,19 @@ jobs:
         shell: pwsh
         run: |
           python -m pip install --upgrade pip
-          pip install -r requirements.txt pyinstaller
+          pip install -r requirements.txt -r requirements-sentinel.txt pyinstaller
 
       - name: Install static analysis tooling
         run: python -m pip install pyflakes
 
       - name: Static check
-        run: python -m pyflakes main.py ui
+        run: python -m pyflakes main.py sentinel sentinel_app.py ui
+
+      - name: Test AI Sentinel
+        shell: pwsh
+        run: |
+          python -m pip install pytest
+          python -m pytest tests/test_sentinel_engine.py tests/test_sentinel_api.py tests/test_sentinel_enforcement.py -q
 
       - name: Build AnAV.exe
         shell: pwsh
@@ -62,6 +68,18 @@ jobs:
             --add-data "assets;assets" `
             main.py
 
+      - name: Build AnAV-Sentinel.exe
+        shell: pwsh
+        run: |
+          pyinstaller --noconfirm --clean --onefile --console --name AnAV-Sentinel `
+            --icon "assets\anav.ico" `
+            --version-file "installer\version_info_sentinel.txt" `
+            --collect-all fastapi `
+            --collect-all starlette `
+            --collect-all uvicorn `
+            --collect-all sentinel `
+            sentinel_app.py
+
       - name: Sign AnAV.exe
         if: steps.signing.outputs.available == 'true'
         shell: pwsh
@@ -71,6 +89,10 @@ jobs:
         run: |
           ./installer/sign-windows.ps1 `
             -Path "dist\AnAV.exe" `
+            -PfxBase64 $env:WINDOWS_SIGNING_PFX_BASE64 `
+            -PfxPassword $env:WINDOWS_SIGNING_PFX_PASSWORD
+          ./installer/sign-windows.ps1 `
+            -Path "dist\AnAV-Sentinel.exe" `
             -PfxBase64 $env:WINDOWS_SIGNING_PFX_BASE64 `
             -PfxPassword $env:WINDOWS_SIGNING_PFX_PASSWORD
 
@@ -105,7 +127,7 @@ jobs:
       - name: Generate SHA-256 checksums
         shell: pwsh
         run: |
-          $files = @("dist\AnAV.exe") + @(Get-ChildItem "dist-installer\AnAV-Setup-*.exe" | ForEach-Object { $_.FullName })
+          $files = @("dist\AnAV.exe", "dist\AnAV-Sentinel.exe") + @(Get-ChildItem "dist-installer\AnAV-Setup-*.exe" | ForEach-Object { $_.FullName })
           $lines = foreach ($file in $files) {
             if (-not (Test-Path $file)) { throw "Missing release file: $file" }
             $hash = (Get-FileHash -Path $file -Algorithm SHA256).Hash.ToLowerInvariant()
@@ -119,6 +141,7 @@ jobs:
           name: AnAV-windows
           path: |
             dist/AnAV.exe
+            dist/AnAV-Sentinel.exe
             dist-installer/AnAV-Setup-*.exe
             dist-installer/SHA256SUMS.txt
           if-no-files-found: error
@@ -129,6 +152,7 @@ jobs:
         with:
           files: |
             dist/AnAV.exe
+            dist/AnAV-Sentinel.exe
             dist-installer/AnAV-Setup-*.exe
             dist-installer/SHA256SUMS.txt
           generate_release_notes: true

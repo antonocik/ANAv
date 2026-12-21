@@ -25,6 +25,7 @@ public final class Prefs {
     public static final String FIRST_RUN = "first_run";
     public static final String NOTIFICATIONS_ASKED = "notifications_asked";
     public static final String ALL_FILES_ASKED = "all_files_asked";
+    public static final String SENTINEL_URL = "sentinel_url";
 
     public static final String DEFAULT_UPDATE_URL =
             "https://raw.githubusercontent.com/antonocik/ANAv/main/data/signatures.json";
@@ -42,6 +43,14 @@ public final class Prefs {
 
     public static void setRealtime(Context context, boolean value) {
         get(context).edit().putBoolean(REALTIME, value).apply();
+    }
+
+    public static String sentinelUrl(Context context) {
+        return get(context).getString(SENTINEL_URL, "");
+    }
+
+    public static void setSentinelUrl(Context context, String value) {
+        get(context).edit().putString(SENTINEL_URL, value == null ? "" : value.trim()).apply();
     }
 
     public static boolean autoQuarantine(Context context) {
