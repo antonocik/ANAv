@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>ANAv AI Sentinel — Pertahanan AI Anti-Serangan</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M16 3l11 4v9c0 7-4.6 11.6-11 13C9.6 27.6 5 23 5 16V7z' fill='%2322d3ee'/%3E%3C/svg%3E" />
+</head>
+<body>
+<div class="aurora" aria-hidden="true"></div>
+
+<header class="topbar">
+  <div class="brand">
+    <div class="brand-mark">
+      <svg viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M16 2.5l11.5 4.2v9.1c0 7.4-4.8 12.3-11.5 13.7C9.3 28.1 4.5 23.2 4.5 15.8V6.7z"
+              fill="none" stroke="currentColor" stroke-width="1.7"/>
+        <path d="M10.5 16.2l3.8 3.9 7.2-8.1" fill="none" stroke="currentColor"
+              stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
+    </div>
+    <div class="brand-text">
+      <h1>ANAv <span>AI Sentinel</span></h1>
+      <p>Lapisan AI anti-serangan · deteksi perilaku, korelasi aturan, respons otomatis</p>
+    </div>
+  </div>
+
+  <div class="topbar-status">
+    <div class="pill" id="protection-pill" data-state="protected">
+      <span class="dot"></span><span id="protection-label">Terlindungi</span>
+    </div>
+    <div class="topbar-meta">
+      <div><span class="meta-label">Model</span><span id="model-version" class="mono">lr-0</span></div>
+      <div><span class="meta-label">Akurasi</span><span id="model-accuracy" class="mono">—</span></div>
+      <div><span class="meta-label">Uptime</span><span id="uptime" class="mono">—</span></div>
+      <div><span class="meta-label">Waktu</span><span id="clock" class="mono">—</span></div>
+    </div>
+  </div>
+</header>
+
+<main class="layout">
+  <section class="column main-column">
+    <article class="panel hero">
+      <div class="hero-head">
+        <div>
+          <h2>Status Pertahanan</h2>
+          <p class="muted" id="hero-sub">Memantau lalu lintas masuk secara real-time.</p>
+        </div>
+        <div class="hero-badge" id="hero-badge">AI AKTIF</div>
+      </div>
+
+      <div class="kpis">
+        <div class="kpi"><span class="kpi-label">Event dianalisis</span>
+          <strong id="kpi-events">0</strong><span class="kpi-foot">total sejak mulai</span></div>
+        <div class="kpi"><span class="kpi-label">Ancaman terdeteksi</span>
+          <strong id="kpi-threats" class="danger">0</strong><span class="kpi-foot">di atas ambang alert</span></div>
+        <div class="kpi"><span class="kpi-label">IP diblokir</span>
+          <strong id="kpi-blocks">0</strong><span class="kpi-foot"><span id="kpi-autoblocks">0</span> otomatis</span></div>
+        <div class="kpi"><span class="kpi-label">Profil perilaku</span>
+          <strong id="kpi-profiles">0</strong><span class="kpi-foot">basis anomali per-IP</span></div>
+      </div>
+
+      <div class="chart-wrap">
+        <div class="chart-legend">
+          <span><i class="swatch swatch-events"></i>Event / menit</span>
+          <span><i class="swatch swatch-threats"></i>Ancaman / menit</span>
+          <span class="muted small">30 menit terakhir</span>
+        </div>
+        <canvas id="timeline" height="150"></canvas>
+      </div>
+    </article>
+
+    <article class="panel">
+      <div class="panel-head">
+        <h2>Umpan Deteksi Langsung</h2>
+        <div class="segmented" id="severity-filter">
+          <button class="active" data-min="0">Semua</button>
+          <button data-min="0.55">Medium+</button>
+          <button data-min="0.78">High+</button>
+          <button data-min="0.9">Critical</button>
+        </div>
+      </div>
+      <div class="feed" id="feed">
+        <div class="empty">Menunggu telemetri…</div>
+      </div>
+    </article>
+
+    <article class="panel coverage-panel">
+      <div class="coverage-grid">
+        <section>
+          <h3>Cakupan MITRE ATT&amp;CK</h3>
+          <div id="mitre" class="mitre-grid"></div>
+        </section>
+        <section>
+          <h3>Aturan Deteksi</h3>
+          <div id="rules" class="rules-grid"></div>
+        </section>
+      </div>
+    </article>
+  </section>
+
+  <aside class="column rail">
+    <article class="panel insight" id="insight-panel">
+      <div class="panel-head">
+        <h2>Analisis AI</h2>
+        <span class="tag" id="insight-verdict">—</span>
+      </div>
+      <div id="insight-body" class="insight-body">
+        <p class="muted">Pilih satu deteksi untuk melihat alasan model, kontribusi fitur, dan rekomendasi tindakan.</p>
+      </div>
+    </article>
+
+    <article class="panel">
+      <div class="panel-head"><h2>Serangan Teratas</h2><span class="muted small">berdasarkan risiko</span></div>
+      <ul class="attackers" id="attackers"><li class="empty small">Belum ada data</li></ul>
+    </article>
+
+    <article class="panel">
+      <div class="panel-head"><h2>Blokir Aktif</h2><span class="tag" id="block-count">0</span></div>
+      <ul class="blocks" id="blocks"><li class="empty small">Tidak ada IP diblokir</li></ul>
+    </article>
+
+    <article class="panel">
+      <div class="panel-head"><h2>Simulasi Serangan</h2><span class="muted small">uji pertahanan</span></div>
+      <div class="control-row">
+        <select id="scenario">
+          <option value="mixed">Campuran</option>
+          <option value="recon">Pemindaian (recon)</option>
+          <option value="bruteforce">Brute force</option>
+          <option value="credential_stuffing">Credential stuffing</option>
+          <option value="sqli">Injection (SQLi/XSS)</option>
+          <option value="ddos">Flood / DDoS</option>
+          <option value="c2">Beacon C2</option>
+          <option value="exfil">Eksfiltrasi data</option>
+          <option value="ransomware">Ransomware</option>
+          <option value="webshell">Webshell upload</option>
+        </select>
+        <button class="btn btn-primary" id="launch">Luncurkan</button>
+      </div>
+      <div class="control-row">
+        <label class="range-label">Intensitas <span id="intensity-value">1.0×</span>
+          <input type="range" id="intensity" min="1" max="5" step="1" value="1" />
+        </label>
+      </div>
+      <div class="control-row spread">
+        <span class="muted small" id="sim-status">Simulator siaga</span>
+        <button class="btn btn-ghost" id="stop-sim">Hentikan</button>
+      </div>
+    </article>
+
+    <article class="panel">
+      <div class="panel-head"><h2>Ingesti Log</h2><span class="muted small">nginx · sshd · JSON</span></div>
+      <textarea id="log-input" rows="5" spellcheck="false"
+        placeholder='Tempel log di sini, mis.
+203.0.113.9 - - [12/May/2026:10:22:31 +0000] "GET /.env HTTP/1.1" 200 512 "-" "curl/8.4"&#10;May 12 10:22:31 host sshd[2211]: Failed password for root from 203.0.113.50 port 5522 ssh2'></textarea>
+      <div class="control-row spread">
+        <span class="muted small" id="ingest-result">Belum ada log diproses</span>
+        <button class="btn btn-primary" id="ingest-btn">Analisis Log</button>
+      </div>
+    </article>
+
+    <article class="panel">
+      <div class="panel-head"><h2>Kebijakan Respons</h2></div>
+      <label class="toggle-row">
+        <span>Blokir otomatis</span>
+        <input type="checkbox" id="auto-block" checked />
+      </label>
+      <label class="range-label">Ambang blokir <span id="block-threshold-value">0.85</span>
+        <input type="range" id="block-threshold" min="0.7" max="0.99" step="0.01" value="0.85" />
+      </label>
+      <label class="range-label">Ambang alert <span id="alert-threshold-value">0.55</span>
+        <input type="range" id="alert-threshold" min="0.3" max="0.9" step="0.01" value="0.55" />
+      </label>
+      <a class="btn btn-ghost full" href="/api/report" target="_blank" rel="noopener">Unduh laporan insiden</a>
+    </article>
+  </aside>
+</main>
+
+
+
+<script src="/static/app.js"></script>
+</body>
+</html>

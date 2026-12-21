@@ -101,6 +101,37 @@ VirusTotal hash lookup, shredder, dan cleaner berjalan di dalam APK.
 
 ---
 
+## AI Sentinel — lapisan AI anti-serangan (opsional)
+
+Shield di atas memeriksa **berkas** di mesin. `sentinel/` menambahkan lapisan
+yang memeriksa **trafik** yang masuk ke layanan Anda: server FastAPI dengan
+dashboard yang menilai log web/autentikasi memakai tiga sinyal sekaligus —
+model regresi logistik 12 fitur perilaku, 17 aturan serangan, dan baseline
+anomali per IP — lalu merespons otomatis.
+
+```bash
+pip install -r requirements-sentinel.txt
+python -m sentinel --port 8770     # http://127.0.0.1:8770
+```
+
+Yang bisa langsung dipakai:
+
+- **Ingesti log nyata**: nginx/Apache combined, `sshd` gagal login, `sudo`,
+  JSON per baris.
+- **Deteksi + penjelasan**: setiap temuan menyertakan kontribusi tiap fitur,
+  bukti aturan, narasi, rekomendasi tindakan, dan teknik MITRE ATT&CK.
+- **Belajar dari analis**: tombol *Konfirmasi ancaman* / *Tandai false positive*
+  melatih ulang model secara online.
+- **Respons otomatis**: blokir IP di atas ambang dengan audit trail dan
+  kedaluwarsa; `GET /api/blocklist.txt` menghasilkan `deny <ip>;` siap dimuat
+  ke nginx, atau daftar IP mentah untuk `ipset`/`nftables`.
+- **Simulator 9 skenario** untuk menguji pipeline tanpa menyerang sistem nyata.
+
+Detail arsitektur, tabel aturan, API, dan batasan ada di
+[`sentinel/README.md`](sentinel/README.md).
+
+---
+
 ## 1. Fitur
 
 | Modul | Kemampuan |
@@ -124,6 +155,7 @@ VirusTotal hash lookup, shredder, dan cleaner berjalan di dalam APK.
 | Network Monitor | `psutil.net_connections`, pemetaan PID, blacklist IP/CIDR, kill process |
 | Scheduler | Scan harian/mingguan/bulanan, update signature berkala, UI manajemen jadwal |
 | Tools | File shredder multi-pass, pembersih Temp/cache sistem |
+| AI Sentinel | Lapisan AI anti-serangan untuk trafik: model logistik 12 fitur + baseline anomali per-IP, 17 aturan (SQLi, XSS, traversal, brute force, DDoS, beacon C2, eksfiltrasi, ransomware), pemetaan MITRE ATT&CK, auto-block, dan ekspor daftar blokir untuk nginx/firewall |
 | Whitelist | Hash atau path yang dikecualikan dari deteksi |
 
 ---
@@ -135,6 +167,7 @@ ANAv/
 ├── main.py                  # Entry point: GUI, CLI headless, tray, boot scan
 ├── bridge_server.py         # HTTP bridge lokal untuk front-end VB6
 ├── requirements.txt
+├── requirements-sentinel.txt  # Dependensi opsional AI Sentinel (FastAPI/uvicorn)
 ├── config.py                # Path, konstanta, default config, helper platform
 ├── README.md
 ├── core/
@@ -170,9 +203,19 @@ ANAv/
 │   ├── signatures.json      # Signature awal (termasuk EICAR)
 │   ├── ip_blacklist.txt     # Contoh blacklist IP/CIDR
 │   └── rules.yar            # Aturan YARA
+├── sentinel/                # AI Sentinel: deteksi & respons serangan trafik
+│   ├── main.py              # REST API + dashboard (FastAPI)
+│   ├── engine/              # Fitur, aturan, model logistik, anomali, MITRE, responder
+│   ├── ingest.py            # Parser log nginx/sshd/sudo/JSON
+│   ├── simulator.py         # Kampanye serangan sintetis
+│   ├── store.py             # Buffer, agregasi, persistensi SQLite
+│   └── web/                 # Dashboard (HTML/CSS/JS, tanpa CDN)
 ├── vb6_frontend/            # Klien native VB6 (opsional)
 └── tests/
-    └── test_core.py         # 44 tes fungsional
+    ├── test_core.py         # 44 tes fungsional
+    ├── test_sentinel_engine.py
+    ├── test_sentinel_api.py
+    └── test_sentinel_enforcement.py
 ```
 
 Catatan: `core/updater.py` menangani update signature/YARA, sedangkan
@@ -202,6 +245,9 @@ source .venv/bin/activate
 
 pip install --upgrade pip
 pip install -r requirements.txt
+
+# Opsional: lapisan AI anti-serangan (FastAPI + dashboard)
+pip install -r requirements-sentinel.txt
 ```
 
 Linux juga membutuhkan Tk dan (untuk tray) `python-xlib`:
@@ -533,6 +579,14 @@ dipakai dilewati.
 ```bash
 pip install pytest
 python -m pytest tests -q
+```
+
+Tes AI Sentinel ikut berjalan di perintah yang sama. Untuk hanya menjalankan
+lapisan trafik:
+
+```bash
+python -m pytest tests/test_sentinel_engine.py tests/test_sentinel_api.py \
+                 tests/test_sentinel_enforcement.py -q
 ```
 
 Cakupan: signature/EICAR, heuristik ekstensi ganda, executable menyamar,
