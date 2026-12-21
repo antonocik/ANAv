@@ -28,6 +28,13 @@ VirusTotal API v3.
   `Cache-Control: no-cache` agar pembaruan UI tidak tertahan cache browser, dan
   `/api/simulate` kini mengirim katalog skenario supaya dashboard tidak
   menebak nama skenario.
+- **Perbaikan `AnAV-Sentinel.exe` yang gagal start setelah dipasang.** Database
+  dulu `data/sentinel.db` relatif; karena installer memasang ke
+  `C:\Program Files\An AV` dan shortcut memakai folder itu sebagai working
+  directory, pembuatan folder gagal untuk user biasa. State kini disimpan di
+  `%LOCALAPPDATA%\AnAV`, dengan cadangan otomatis di folder temp bila path
+  utama tidak bisa ditulis. Pesan gagal bind port juga lebih jelas dan jendela
+  console tidak langsung menutup saat error.
 - Versi aplikasi dan installer naik ke **1.0.9**.
 
 ## Apa yang baru di 1.0.8

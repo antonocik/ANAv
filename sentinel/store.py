@@ -3,6 +3,8 @@ from __future__ import annotations
 import json
 import os
 import sqlite3
+import sys
+import tempfile
 import threading
 from collections import Counter, deque
 from datetime import datetime, timedelta
@@ -21,35 +23,62 @@ class Store:
         self._lock = threading.RLock()
         self._db: sqlite3.Connection | None = None
         self._db_lock = threading.Lock()
+        self._db_note: str | None = None
         self.started_at = utcnow()
         self._open_db()
         self._restore_blocks()
 
     # ---------------------------------------------------------------- database
+    def _candidate_paths(self) -> list[str]:
+        """Path yang dicoba berurutan sampai ada yang bisa ditulis.
+
+        Path pertama adalah konfigurasi; sisanya cadangan supaya proses tetap
+        hidup di folder read-only (mis. Program Files) atau disk penuh.
+        """
+        fallback_dir = os.path.join(tempfile.gettempdir(), "anav-sentinel")
+        candidates = [settings.database_path, os.path.join(fallback_dir, "sentinel.db")]
+        unique: list[str] = []
+        for path in candidates:
+            if path and path not in unique:
+                unique.append(path)
+        return unique
+
     def _open_db(self) -> None:
-        path = settings.database_path
-        directory = os.path.dirname(path)
-        if directory:
-            os.makedirs(directory, exist_ok=True)
-        try:
-            self._db = sqlite3.connect(path, check_same_thread=False)
-            self._db.execute("PRAGMA journal_mode=WAL")
-            with self._db:
-                self._db.execute(
-                    "CREATE TABLE IF NOT EXISTS detections (id TEXT PRIMARY KEY, ts TEXT, ip TEXT,"
-                    " method TEXT, path TEXT, status INTEGER, risk REAL, verdict TEXT,"
-                    " rules TEXT, blocked INTEGER, label TEXT)"
-                )
-                self._db.execute(
-                    "CREATE TABLE IF NOT EXISTS blocks (ip TEXT PRIMARY KEY, reason TEXT,"
-                    " source TEXT, created_at TEXT, expires_at TEXT)"
-                )
-                self._db.execute(
-                    "CREATE TABLE IF NOT EXISTS feedback (id INTEGER PRIMARY KEY AUTOINCREMENT,"
-                    " detection_id TEXT, label TEXT, ts TEXT)"
-                )
-        except sqlite3.Error:
-            self._db = None
+        problems: list[str] = []
+        for path in self._candidate_paths():
+            try:
+                directory = os.path.dirname(path)
+                if directory:
+                    os.makedirs(directory, exist_ok=True)
+                connection = sqlite3.connect(path, check_same_thread=False)
+                connection.execute("PRAGMA journal_mode=WAL")
+                with connection:
+                    connection.execute(
+                        "CREATE TABLE IF NOT EXISTS detections (id TEXT PRIMARY KEY, ts TEXT, ip TEXT,"
+                        " method TEXT, path TEXT, status INTEGER, risk REAL, verdict TEXT,"
+                        " rules TEXT, blocked INTEGER, label TEXT)"
+                    )
+                    connection.execute(
+                        "CREATE TABLE IF NOT EXISTS blocks (ip TEXT PRIMARY KEY, reason TEXT,"
+                        " source TEXT, created_at TEXT, expires_at TEXT)"
+                    )
+                    connection.execute(
+                        "CREATE TABLE IF NOT EXISTS feedback (id INTEGER PRIMARY KEY AUTOINCREMENT,"
+                        " detection_id TEXT, label TEXT, ts TEXT)"
+                    )
+            except (OSError, sqlite3.Error) as error:
+                problems.append(f"{path}: {error}")
+                continue
+            self._db = connection
+            if problems:
+                self._db_note = ("database utama tidak bisa dipakai, memakai cadangan di "
+                                 f"{path} ({'; '.join(problems)})")
+                print(f"[sentinel] {self._db_note}", file=sys.stderr)
+            return
+
+        self._db = None
+        self._db_note = "tidak ada path database yang bisa ditulis: " + "; ".join(problems)
+        print(f"[sentinel] {self._db_note} — berjalan tanpa persistensi", file=sys.stderr)
 
     def _persist_detection(self, detection: Detection) -> None:
         if not self._db or detection.risk < settings.risk_alert_threshold:

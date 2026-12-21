@@ -188,7 +188,8 @@ ke `ipset`/`nftables` sesuai kebijakan Anda.
 | `SENTINEL_BLOCK_MINUTES` | `15` | Durasi blokir otomatis |
 | `SENTINEL_LEARNING_RATE` | `0.05` | Laju belajar umpan balik |
 | `SENTINEL_SIMULATOR` | `true` | Simulator trafik untuk demo/uji |
-| `SENTINEL_DB` | `data/sentinel.db` | Lokasi SQLite |
+| `SENTINEL_DB` | `%LOCALAPPDATA%\AnAV\sentinel.db` | Lokasi SQLite (Linux/macOS: `~/.local/share/anav/`) |
+| `SENTINEL_DATA_DIR` | — | Folder state alternatif bila `SENTINEL_DB` tidak diset |
 
 ## Tes
 
@@ -201,6 +202,29 @@ python -m pytest tests -q -k "not rust"        # tanpa toolchain Rust
 pada trafik normal, guardrail aturan, pembelajaran online, baseline anomali,
 parser log, seluruh endpoint API, kontrak dashboard (bagian wajib, aset,
 header cache), dan paritas parser Rust vs Python.
+
+## Jika `AnAV-Sentinel.exe` gagal start
+
+Versi 1.0.8 menyimpan SQLite di `data/sentinel.db` relatif terhadap working
+directory. Karena installer memasang ke `C:\Program Files\An AV` dan shortcut
+Start Menu memakai folder itu sebagai working directory, `os.makedirs("data")`
+gagal untuk user biasa dan proses mati sebelum melayani HTTP. Sejak 1.0.9
+state disimpan di `%LOCALAPPDATA%\AnAV\sentinel.db`, dan `Store` tetap hidup
+dengan database cadangan di folder temp bila path utama tidak bisa ditulis.
+
+Langkah diagnosa:
+
+```bat
+rem jalankan dari cmd agar pesan error tidak hilang bersama jendela
+"C:\Program Files\An AV\AnAV-Sentinel.exe" --port 8770
+```
+
+| Gejala | Penyebab | Tindakan |
+|---|---|---|
+| `PermissionError: [Errno 13] ... 'data'` | versi lama, folder read-only | perbarui ke 1.0.9 atau set `SENTINEL_DB=%LOCALAPPDATA%\AnAV\sentinel.db` |
+| `error while attempting to bind on address` | port 8770 dipakai proses lain | tutup instance sebelumnya atau `--port 8771` |
+| Jendela langsung menutup tanpa pesan | crash saat start | jalankan dari `cmd`; sejak 1.0.9 pesan fatal berhenti dan menunggu Enter |
+| Windows SmartScreen / antivirus memblokir | EXE belum ditandatangani | More info → Run anyway, atau pakai installer bertanda tangan |
 
 ## Batasan
 
