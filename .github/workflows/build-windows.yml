@@ -73,6 +73,7 @@ jobs:
         run: |
           pyinstaller --noconfirm --clean --onefile --console --name AnAV-Sentinel `
             --icon "assets\anav.ico" `
+            --version-file "installer\version_info_sentinel.txt" `
             --collect-all fastapi `
             --collect-all starlette `
             --collect-all uvicorn `
