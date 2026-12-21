@@ -16,6 +16,9 @@ import pytest
 from sentinel import config
 from sentinel.store import Store
 
+# os.geteuid hanya ada di POSIX; jangan dipanggil saat dekorator dievaluasi di Windows.
+_IS_ROOT = getattr(os, "geteuid", lambda: -1)() == 0
+
 
 def test_default_database_path_is_per_user(monkeypatch):
     monkeypatch.delenv("SENTINEL_DB", raising=False)
@@ -46,7 +49,7 @@ def test_store_uses_configured_path(monkeypatch, tmp_path):
 
 
 @pytest.mark.skipif(os.name == "nt", reason="izin folder di Windows berbeda")
-@pytest.mark.skipif(os.geteuid() == 0, reason="root menembus izin folder")
+@pytest.mark.skipif(_IS_ROOT, reason="root menembus izin folder")
 def test_store_falls_back_when_directory_is_read_only(monkeypatch, tmp_path, capsys):
     locked = tmp_path / "Program Files" / "An AV"
     locked.mkdir(parents=True)
