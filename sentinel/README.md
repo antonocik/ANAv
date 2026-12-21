@@ -23,7 +23,7 @@ masuk ke layanan Anda, sehingga keduanya menutup dua sisi serangan yang berbeda.
 |---|---|---|
 | Modul Python | `python -m sentinel --port 8770` | dari source, butuh `requirements-sentinel.txt` |
 | Entry point An AV | `python main.py --sentinel` | mode yang sama, memakai `config.py` |
-| Windows EXE | `AnAV-Sentinel.exe` | dipasang installer 1.0.9, shortcut Start Menu |
+| Windows EXE | `AnAV-Sentinel.exe` | dipasang installer 1.0.10, shortcut Start Menu |
 | Android | tab **Sentinel** di aplikasi 1.1.1 | penampil; mesin tetap di server |
 
 ```bash
@@ -221,7 +221,8 @@ rem jalankan dari cmd agar pesan error tidak hilang bersama jendela
 
 | Gejala | Penyebab | Tindakan |
 |---|---|---|
-| `PermissionError: [Errno 13] ... 'data'` | versi lama, folder read-only | perbarui ke 1.0.9 atau set `SENTINEL_DB=%LOCALAPPDATA%\AnAV\sentinel.db` |
+| `Error loading ASGI app. Could not import module "sentinel.main"` | EXE 1.0.9 dan sebelumnya tidak membundel paket `sentinel` | perbarui ke 1.0.10 |
+| `PermissionError: [Errno 13] ... 'data'` | versi lama, folder read-only | perbarui ke 1.0.10 atau set `SENTINEL_DB=%LOCALAPPDATA%\AnAV\sentinel.db` |
 | `error while attempting to bind on address` | port 8770 dipakai proses lain | tutup instance sebelumnya atau `--port 8771` |
 | Jendela langsung menutup tanpa pesan | crash saat start | jalankan dari `cmd`; sejak 1.0.9 pesan fatal berhenti dan menunggu Enter |
 | Windows SmartScreen / antivirus memblokir | EXE belum ditandatangani | More info → Run anyway, atau pakai installer bertanda tangan |

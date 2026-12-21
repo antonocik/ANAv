@@ -85,12 +85,48 @@ jobs:
           pyinstaller --noconfirm --clean --onefile --console --name AnAV-Sentinel `
             --icon "assets\anav.ico" `
             --version-file "installer\version_info_sentinel.txt" `
+            --paths . `
             --collect-all fastapi `
             --collect-all starlette `
             --collect-all uvicorn `
             --collect-all sentinel `
+            --add-data "sentinel/web;sentinel/web" `
             --hidden-import anav_core `
             sentinel_app.py
+
+      - name: Smoke test AnAV-Sentinel.exe
+        shell: pwsh
+        run: |
+          $out = Join-Path $env:RUNNER_TEMP "sentinel-out.log"
+          $err = Join-Path $env:RUNNER_TEMP "sentinel-err.log"
+          $proc = Start-Process -FilePath "dist\AnAV-Sentinel.exe" -ArgumentList "--port", "8781" `
+            -PassThru -NoNewWindow -RedirectStandardOutput $out -RedirectStandardError $err
+          $healthy = $false
+          foreach ($attempt in 1..30) {
+            Start-Sleep -Seconds 2
+            if ($proc.HasExited) { break }
+            try {
+              $response = Invoke-WebRequest -Uri "http://127.0.0.1:8781/api/health" -UseBasicParsing -TimeoutSec 5
+              if ($response.StatusCode -eq 200) { $healthy = $true; break }
+            } catch { }
+          }
+          $dashboard = 0
+          if ($healthy) {
+            try {
+              $dashboard = (Invoke-WebRequest -Uri "http://127.0.0.1:8781/" -UseBasicParsing -TimeoutSec 5).StatusCode
+            } catch { }
+          }
+          if (-not $proc.HasExited) { Stop-Process -Id $proc.Id -Force }
+          if (-not $healthy) {
+            Write-Host "--- stdout ---"; Get-Content $out -ErrorAction SilentlyContinue
+            Write-Host "--- stderr ---"; Get-Content $err -ErrorAction SilentlyContinue
+            throw "AnAV-Sentinel.exe tidak melayani /api/health"
+          }
+          if ($dashboard -ne 200) {
+            Write-Host "--- stderr ---"; Get-Content $err -ErrorAction SilentlyContinue
+            throw "Dashboard AnAV-Sentinel.exe tidak bisa dibuka (HTTP $dashboard)"
+          }
+          Write-Host "AnAV-Sentinel.exe sehat: /api/health 200, dashboard 200"
 
       - name: Sign AnAV.exe
         if: steps.signing.outputs.available == 'true'

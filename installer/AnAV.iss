@@ -3,7 +3,7 @@
 ; The EXE must exist at dist\AnAV.exe before compiling.
 
 #define MyAppName "An AV"
-#define MyAppVersion "1.0.9"
+#define MyAppVersion "1.0.10"
 #define MyAppPublisher "An AV Security"
 #define MyAppExeName "AnAV.exe"
 #define MySentinelExeName "AnAV-Sentinel.exe"
